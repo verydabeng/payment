@@ -81,6 +81,10 @@ export class Orchestrator {
     this.#d = deps;
   }
 
+  async get(id: PaymentId): Promise<Payment | null> {
+    return (await this.#d.store.get(id))?.payment ?? null;
+  }
+
   // ---- authorisation ----------------------------------------------------------------------------
 
   async authorize(cmd: AuthorizeCommand): Promise<R<Payment>> {

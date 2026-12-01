@@ -1,0 +1,217 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  instant,
+  parseAttemptId,
+  parsePaymentId,
+  parseProviderId,
+  parseRefundId,
+  parseTenantId,
+  SecretValue,
+  type Instant,
+} from '@payment/core';
+import { createLogger, hmacSha256Hex } from '@payment/connector-kit';
+import { CONNECTORS, StripeSimulator } from '@payment/connectors';
+import { InMemoryPaymentStore, Orchestrator } from '@payment/orchestrator';
+import { issueApiKey } from '@payment/security';
+import { createGateway, staticTenants } from '@payment/gateway';
+
+function must<T>(r: { ok: true; value: T } | { ok: false; error: unknown }): T {
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+  return r.value;
+}
+
+const NOW: Instant = must(instant(1_764_547_200_000));
+const pepper = new SecretValue('test-pepper');
+const whsec = new SecretValue('whsec_e2e');
+let n = 0;
+const uuid = (): string => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
+
+async function world() {
+  const t1 = await issueApiKey(pepper, must(parseTenantId('tenant_a')), 'test', ['payments']);
+  const t2 = await issueApiKey(pepper, must(parseTenantId('tenant_b')), 'test', ['payments']);
+  const logs: string[] = [];
+  const orchestrator = new Orchestrator({
+    store: new InMemoryPaymentStore(),
+    connectors: CONNECTORS,
+    accounts: {
+      resolve: () =>
+        Promise.resolve({
+          baseUrl: 'https://api.stripe.sim',
+          secrets: { secretKey: new SecretValue('sk_test_sim') },
+          settings: {},
+        }),
+    },
+    transport: new StripeSimulator(),
+    clock: { now: () => NOW },
+    ids: {
+      paymentId: () => must(parsePaymentId(`pay_${uuid()}`)),
+      attemptId: () => must(parseAttemptId(uuid())),
+      refundId: () => must(parseRefundId(`re_${uuid()}`)),
+    },
+    retry: { maxAttempts: 2, baseDelayMs: 1, sleep: () => Promise.resolve() },
+    routing: () => [must(parseProviderId('stripe'))],
+  });
+  const handle = createGateway({
+    payments: orchestrator,
+    tenants: staticTenants({
+      pepper,
+      apiKeys: [t1.record, t2.record],
+      webhookSecrets: { 'tenant_a:stripe': [whsec] },
+      now: () => NOW,
+    }),
+    now: () => NOW,
+    logger: createLogger((l) => logs.push(l)),
+    publicOrigin: null,
+  });
+  const call = async (
+    method: string,
+    path: string,
+    body?: unknown,
+    opts: { key?: string | null; tenant?: 'a' | 'b' } = {},
+  ) => {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${(opts.tenant === 'b' ? t2 : t1).plaintext.reveal()}`,
+    };
+    if (opts.key !== null) headers['idempotency-key'] = opts.key ?? `k-${uuid()}`;
+    const res = await handle(
+      new Request(`https://pay.test${path}`, {
+        method,
+        headers,
+        body: body === undefined ? null : JSON.stringify(body),
+      }),
+    );
+    const text = await res.text();
+    return { status: res.status, body: text === '' ? null : parse(text) };
+  };
+  return { handle, call, logs, apiKey: t1.plaintext.reveal() };
+}
+
+const parse = (text: string): unknown => JSON.parse(text);
+/** Read a field from an untyped JSON body (tests only). */
+const get = (obj: unknown, key: string): unknown =>
+  typeof obj === 'object' && obj !== null ? Reflect.get(obj, key) : undefined;
+
+const create = {
+  amount: '10.50',
+  currency: 'usd',
+  capture_method: 'manual',
+  reference: 'order-1',
+  payment_tokens: { stripe: 'pm_card_visa' },
+};
+
+describe('gateway end to end (Stripe simulator)', () => {
+  let w: Awaited<ReturnType<typeof world>>;
+  beforeEach(async () => {
+    w = await world();
+  });
+
+  it('authorizes, captures partially, refunds, and reads back', async () => {
+    const created = await w.call('POST', '/v1/payments', create, { key: 'order-1' });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      status: 'authorized',
+      iso20022_status: 'ACCP',
+      amount: { value: '10.50', currency: 'USD' },
+      provider: 'stripe',
+    });
+    const id = String(get(created.body, 'id'));
+    const captured = await w.call('POST', `/v1/payments/${id}/capture`, { amount: '10.50' });
+    expect(captured.body).toMatchObject({ status: 'captured', captured: { value: '10.50' } });
+    const refunded = await w.call('POST', `/v1/payments/${id}/refunds`, { amount: '3.00' });
+    expect(get(refunded.body, 'refunds')).toEqual([
+      expect.objectContaining({ status: 'succeeded', amount: { value: '3.00', currency: 'USD' } }),
+    ]);
+    expect((await w.call('GET', `/v1/payments/${id}`)).body).toMatchObject({ status: 'captured' });
+  });
+
+  it('same Idempotency-Key replays; same key with a different body is 422', async () => {
+    const a = await w.call('POST', '/v1/payments', create, { key: 'dup' });
+    const b = await w.call('POST', '/v1/payments', create, { key: 'dup' });
+    expect(get(b.body, 'id')).toBe(get(a.body, 'id'));
+    const c = await w.call('POST', '/v1/payments', { ...create, amount: '99.00' }, { key: 'dup' });
+    expect(c).toMatchObject({ status: 422, body: { error: { type: 'idempotency_mismatch' } } });
+  });
+
+  it('requires auth and an Idempotency-Key; hides other tenants’ payments', async () => {
+    expect((await w.handle(new Request('https://pay.test/v1/payments', { method: 'POST' }))).status).toBe(
+      401,
+    );
+    expect((await w.call('POST', '/v1/payments', create, { key: null })).status).toBe(400);
+    const a = await w.call('POST', '/v1/payments', create);
+    expect(
+      (await w.call('GET', `/v1/payments/${String(get(a.body, 'id'))}`, undefined, { tenant: 'b' })).status,
+    ).toBe(404);
+  });
+
+  it('a decline is a created payment with an ISO 8583 reason', async () => {
+    const r = await w.call('POST', '/v1/payments', {
+      ...create,
+      payment_tokens: { stripe: 'pm_card_chargeDeclinedInsufficientFunds' },
+    });
+    expect(r).toMatchObject({
+      status: 201,
+      body: {
+        status: 'declined',
+        iso20022_status: 'RJCT',
+        decline: { reason: 'insufficient_funds', iso8583: '51' },
+      },
+    });
+  });
+
+  it('a timeout after processing is recovered by retrying the same key: one charge, not two', async () => {
+    const r = await w.call('POST', '/v1/payments', {
+      ...create,
+      payment_tokens: { stripe: 'pm_sim_timeout_after_processing' },
+    });
+    // try 1: processed, response lost (ambiguous) -> try 2, same Idempotency-Key -> Stripe replays the original
+    expect(r.body).toMatchObject({ status: 'authorized', provider_reference: 'pi_sim_1' });
+  });
+
+  it('rejects money as a JSON number and invalid decimals', async () => {
+    expect((await w.call('POST', '/v1/payments', { ...create, amount: 10.5 })).status).toBe(400);
+    expect((await w.call('POST', '/v1/payments', { ...create, amount: '10.505' })).status).toBe(422);
+  });
+
+  it('verifies and applies a signed Stripe webhook; rejects a bad signature', async () => {
+    const created = await w.call('POST', '/v1/payments', create);
+    const ref = String(get(created.body, 'provider_reference'));
+    const t = Math.floor(NOW / 1000);
+    const body = JSON.stringify({
+      id: 'evt_e2e_1',
+      type: 'payment_intent.succeeded',
+      created: t,
+      data: {
+        object: {
+          id: ref,
+          object: 'payment_intent',
+          status: 'succeeded',
+          amount: 1050,
+          amount_capturable: 0,
+          amount_received: 1050,
+          currency: 'usd',
+        },
+      },
+    });
+    const sig = await hmacSha256Hex(whsec.reveal(), `${String(t)}.${body}`);
+    const post = (s: string) =>
+      w.handle(
+        new Request('https://pay.test/webhooks/tenant_a/stripe', {
+          method: 'POST',
+          headers: { 'stripe-signature': `t=${String(t)},v1=${s}` },
+          body,
+        }),
+      );
+    expect((await post('00')).status).toBe(400);
+    const ok = await post(sig);
+    expect(await ok.json()).toEqual({ received: true, result: 'applied' });
+    expect((await w.call('GET', `/v1/payments/${String(get(created.body, 'id'))}`)).body).toMatchObject({
+      status: 'captured',
+    });
+    expect(await (await post(sig)).json()).toEqual({ received: true, result: 'duplicate' });
+  });
+
+  it('never logs the API key', async () => {
+    await w.call('POST', '/v1/payments', { ...create, payment_tokens: { stripe: 'pm_card_visa' } });
+    expect(w.logs.join('\n')).not.toContain(w.apiKey);
+  });
+});
