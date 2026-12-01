@@ -68,6 +68,7 @@ const config: TSESLint.FlatConfig.ConfigArray = [
       eqeqeq: ['error', 'always'],
       'no-param-reassign': 'error',
       // --- payment invariants ---
+      'payment/imports-first': 'error',
       'payment/no-number-money': 'error',
       'payment/no-provider-branching': ['error', { providerIds: PROVIDER_IDS }],
     },
