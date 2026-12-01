@@ -47,6 +47,12 @@ export interface CanonicalEvent {
   readonly occurredAt: Instant | null;
   readonly payment: ProviderSnapshot | null;
   readonly refund: RefundSnapshot | null;
+  /**
+   * Set when the event describes a delta (e.g. "this capture action succeeded") rather than full state.
+   * Deltas can't be merged safely (two partial captures would look like one), so the orchestrator must
+   * run the `sync` flow for this provider ref and apply the resulting snapshot instead.
+   */
+  readonly resyncRef: string | null;
 }
 
 export type RejectionType =

@@ -209,7 +209,7 @@ export const stripe: Connector = {
         if (!pi.success) return err({ kind: 'malformed', reason: 'payment_intent object' });
         const snap = snapshot(pi.data);
         if (snap === null) return err({ kind: 'malformed', reason: 'amount or currency' });
-        return ok({ ...base, payment: snap, refund: null });
+        return ok({ ...base, payment: snap, refund: null, resyncRef: null });
       }
       if (event.value.type.startsWith('refund.')) {
         const r = Refund.safeParse(obj);
@@ -217,7 +217,7 @@ export const stripe: Connector = {
         const o = refundOutcome(r.data);
         if (o.kind !== 'success' && o.kind !== 'pending')
           return err({ kind: 'malformed', reason: 'refund amount' });
-        return ok({ ...base, payment: null, refund: o.value });
+        return ok({ ...base, payment: null, refund: o.value, resyncRef: null });
       }
       return err({ kind: 'ignored', type: event.value.type });
     },

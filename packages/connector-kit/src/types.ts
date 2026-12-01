@@ -2,6 +2,7 @@ import type {
   AttemptId,
   CanonicalEvent,
   CaptureMode,
+  CurrencyCode,
   Instant,
   Money,
   Outcome,
@@ -70,6 +71,10 @@ export interface SyncInput {
 
 export interface RefundSyncInput {
   readonly providerRefundRef: string;
+  /** Some providers (Checkout.com) model refunds as actions under the payment, not standalone resources. */
+  readonly providerPaymentRef: string;
+  /** The payment's currency: not every provider repeats it on refund records. */
+  readonly currency: CurrencyCode;
 }
 
 export type ConnectorError =
