@@ -7,6 +7,7 @@ Design decisions live in `docs/adr/`, not here. The brain holds working knowledg
 ## Codebase
 
 - [[codebase/toolchain]]: why TypeScript 6.0 (not 7.0), ESLint config typing, Docker/Colima notes
+- [[codebase/snapshot-ordering]]: webhooks may skip states (reachability) but never go backwards
 
 ## Plans
 

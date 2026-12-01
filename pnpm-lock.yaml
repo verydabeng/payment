@@ -11,6 +11,12 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0))
+      '@payment/core':
+        specifier: workspace:*
+        version: link:packages/core
+      '@payment/eslint-plugin':
+        specifier: workspace:*
+        version: link:tools/eslint-plugin-payment
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -38,6 +44,8 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0))
+
+  packages/core: {}
 
   tools/eslint-plugin-payment: {}
 
