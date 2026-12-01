@@ -7,3 +7,5 @@ export * from './decline.ts';
 export * from './provider.ts';
 export * from './payment.ts';
 export { SecretValue } from './secret.ts';
+export * from './mandate.ts';
+export * from './agent-policy.ts';
