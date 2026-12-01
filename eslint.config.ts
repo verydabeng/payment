@@ -118,7 +118,7 @@ const config: TSESLint.FlatConfig.ConfigArray = [
     rules: { 'payment/no-provider-branching': 'off' },
   },
   {
-    files: ['**/*.test.ts', 'tools/eslint-plugin-payment/**/*.ts', '*.config.ts'],
+    files: ['**/*.test.ts', 'packages/*/test/**/*.ts', 'tools/eslint-plugin-payment/**/*.ts', '*.config.ts'],
     rules: {
       '@typescript-eslint/explicit-module-boundary-types': 'off',
       'no-restricted-properties': 'off',

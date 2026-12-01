@@ -22,6 +22,7 @@
     "@payment/connectors": "workspace:*",
     "@payment/core": "workspace:*",
     "@payment/eslint-plugin": "workspace:*",
+    "@payment/orchestrator": "workspace:*",
     "@types/node": "^26.6.11",
     "@typescript-eslint/utils": "^8.74.0",
     "eslint": "^10.16.0",

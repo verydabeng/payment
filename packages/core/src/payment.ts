@@ -136,7 +136,8 @@ export const markDeclined = (p: Payment, reason: DeclineReason, now: Instant): P
 export const markFailed = (p: Payment, now: Instant): PaymentResult => moveTo(p, 'failed', now);
 
 /** Outcome unknown (timeout / 5xx after send). Only reconciliation resolves it. */
-export const markUnknown = (p: Payment, now: Instant): PaymentResult => moveTo(p, 'unknown', now);
+export const markUnknown = (p: Payment, now: Instant, providerRef: string | null = null): PaymentResult =>
+  moveTo(p, 'unknown', now, { providerRef: providerRef ?? p.providerRef });
 
 // ---- capture --------------------------------------------------------------------------------------
 
