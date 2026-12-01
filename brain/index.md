@@ -15,3 +15,4 @@ Design decisions live in `docs/adr/`, not here. The brain holds working knowledg
 ## Plans
 
 - [[plans/roadmap]]: current milestone order
+- [[plans/backlog]]: missing features by area and tier (Now / Next / Later)
