@@ -1,0 +1,10 @@
+.DS_Store
+.env
+.gradle/
+build/
+.idea/
+*.iml
+out/
+.kotlin/
+.wrangler/
+node_modules/
