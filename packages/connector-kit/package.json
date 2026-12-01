@@ -1,0 +1,12 @@
+{
+  "name": "@payment/connector-kit",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "dependencies": {
+    "@payment/core": "workspace:*"
+  }
+}

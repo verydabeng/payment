@@ -54,7 +54,10 @@ const config: TSESLint.FlatConfig.ConfigArray = [
         'error',
         {
           patterns: [
-            { group: ['@payment/*/*'], message: 'Import from the package root; internals are private.' },
+            {
+              group: ['@payment/*/*', '!@payment/*/testing'],
+              message: 'Import from the package root (or /testing in tests); internals are private.',
+            },
           ],
         },
       ],
@@ -99,6 +102,15 @@ const config: TSESLint.FlatConfig.ConfigArray = [
         },
       ],
     },
+  },
+  {
+    // The boundary modules: the one transport allowed to call fetch, the one parser allowed to JSON.parse.
+    files: ['packages/connector-kit/src/transport.ts'],
+    rules: { 'no-restricted-globals': 'off' },
+  },
+  {
+    files: ['packages/connector-kit/src/parse.ts'],
+    rules: { 'no-restricted-properties': 'off' },
   },
   {
     // A connector may branch on its own id; it is the one place that knows it.

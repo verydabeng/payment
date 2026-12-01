@@ -1,0 +1,28 @@
+import type { Outcome } from '@payment/core';
+import type { HttpTransport } from './transport.ts';
+import type { ConnectorContext, FlowSpec } from './types.ts';
+
+export const DEFAULT_TIMEOUT_MS = 15_000;
+
+/** Run one flow: build, send, classify. Transport failures are classified here, uniformly for every connector. */
+export async function runFlow<In, Out>(
+  flow: FlowSpec<In, Out>,
+  input: In,
+  ctx: ConnectorContext,
+  transport: HttpTransport,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<Outcome<Out>> {
+  const request = flow.build(input, ctx);
+  if (!request.ok) {
+    return { kind: 'rejected', type: 'configuration', providerCode: null, message: request.error.kind };
+  }
+  const sent = await transport.send(request.value, timeoutMs);
+  switch (sent.kind) {
+    case 'not_sent':
+      return { kind: 'retryable', rateLimited: false, retryAfterMs: null, message: sent.message };
+    case 'no_response':
+      return { kind: 'ambiguous', message: sent.message };
+    case 'response':
+      return flow.parse(sent.response, input);
+  }
+}
