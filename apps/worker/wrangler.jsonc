@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "payment-gateway",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "PAYMENTS", "class_name": "PaymentObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PaymentObject"] }],
+  // Provider-ref -> payment id index. Create with `wrangler kv namespace create INDEX` before deploying.
+  "kv_namespaces": [{ "binding": "INDEX", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  "vars": {
+    // Tenant provider preference order (failover order).
+    "ROUTING": "stripe",
+    // `api.stripe.sim` routes to the in-process Stripe simulator: keyless end-to-end runs.
+    // Set to https://api.stripe.com and add STRIPE_SECRET_KEY to use the real sandbox.
+    "STRIPE_BASE_URL": "https://api.stripe.sim",
+    "CHECKOUT_BASE_URL": "",
+    "SQUARE_BASE_URL": "https://connect.squareupsandbox.com",
+    "PUBLIC_ORIGIN": "",
+  },
+  // Secrets (wrangler secret put / .dev.vars): API_KEY_PEPPER, BOOTSTRAP_API_KEYS, and per provider
+  // <ID>_<SNAKE_CASE_NAME> for each name in connector.config, plus <ID>_WEBHOOK_SECRETS (comma-separated).
+}

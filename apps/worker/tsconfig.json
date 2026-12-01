@@ -1,0 +1,6 @@
+{
+  // Worker runtime types instead of Node. Checked by `pnpm typecheck` (root script).
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types"], "lib": ["ES2023"] },
+  "include": ["src/**/*.ts"]
+}

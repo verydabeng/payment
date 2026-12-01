@@ -1,7 +1,8 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const utf8 = (s: string): Uint8Array<ArrayBuffer> => encoder.encode(s);
+// Copy: Workers' TextEncoder is typed as ArrayBufferLike; Web Crypto wants an ArrayBuffer.
+export const utf8 = (s: string): Uint8Array<ArrayBuffer> => new Uint8Array(encoder.encode(s));
 export const fromUtf8 = (b: Uint8Array): string => decoder.decode(b);
 
 export function toBase64(b: Uint8Array): string {
