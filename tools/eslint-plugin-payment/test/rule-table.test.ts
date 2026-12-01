@@ -9,7 +9,7 @@ const root = join(import.meta.dirname, '../../..');
 function enforcers(): string[] {
   const md = readFileSync(join(root, 'AGENTS.md'), 'utf8');
   const table = md.slice(md.indexOf('## Rule table'), md.indexOf('### Judgment rules'));
-  return [...table.matchAll(/`((?:eslint|test|hook):[^`]+)`/g)].map((m) => m[1] ?? '');
+  return [...table.matchAll(/`((?:eslint|test|hook|ci):[^`]+)`/g)].map((m) => m[1] ?? '');
 }
 
 function fixtureExpectations(): Set<string> {

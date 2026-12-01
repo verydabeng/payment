@@ -13,7 +13,8 @@
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "git config core.hooksPath .githooks",
+    "verify:model": "tools/scripts/verify-model.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
