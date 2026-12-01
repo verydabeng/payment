@@ -30,6 +30,9 @@ importers:
       '@payment/orchestrator':
         specifier: workspace:*
         version: link:packages/orchestrator
+      '@payment/security':
+        specifier: workspace:*
+        version: link:packages/security
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -83,6 +86,12 @@ importers:
       '@payment/connector-kit':
         specifier: workspace:*
         version: link:../connector-kit
+      '@payment/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/security:
+    dependencies:
       '@payment/core':
         specifier: workspace:*
         version: link:../core
