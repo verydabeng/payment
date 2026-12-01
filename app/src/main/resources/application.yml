@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: payment
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/payment}
+    username: ${DATABASE_USER:payment}
+    password: ${DATABASE_PASSWORD:payment}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+platform:
+  name: ${PLATFORM_NAME:Payment Platform}
+  api-key-prefix: ${PLATFORM_API_KEY_PREFIX:pk}
+  webhook-signature-header: ${PLATFORM_WEBHOOK_SIGNATURE_HEADER:Payment-Signature}
+  public-base-url: ${PLATFORM_PUBLIC_BASE_URL:http://localhost:8080}
