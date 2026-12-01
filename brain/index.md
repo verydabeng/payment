@@ -1,0 +1,13 @@
+# Brain index
+
+Shared, persistent memory for everyone (human or agent) working in this repo. Read the notes relevant to your task before acting. Write a note after a correction, a surprise, or a non-obvious codebase fact. One topic per file; link it here. Delete notes that stop being true.
+
+Design decisions live in `docs/adr/`, not here. The brain holds working knowledge.
+
+## Codebase
+
+- [[codebase/toolchain]]: why TypeScript 6.0 (not 7.0), ESLint config typing, Docker/Colima notes
+
+## Plans
+
+- [[plans/roadmap]]: current milestone order

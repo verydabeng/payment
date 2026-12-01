@@ -1,0 +1,7 @@
+# Protected areas: correctness lives here. AI agents may propose changes; a human owner approves.
+/packages/core/                 @verydabeng
+/packages/security/             @verydabeng
+/eslint.config.ts               @verydabeng
+/tools/eslint-plugin-payment/   @verydabeng
+/AGENTS.md                      @verydabeng
+/.github/                       @verydabeng

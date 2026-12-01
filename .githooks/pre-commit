@@ -1,0 +1,4 @@
+#!/bin/sh
+# Same gate as CI. Bypass only with a stated reason in the commit body (and expect CI to fail).
+set -eu
+pnpm -s verify

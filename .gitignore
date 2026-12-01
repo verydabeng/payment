@@ -8,3 +8,9 @@ out/
 .kotlin/
 .wrangler/
 node_modules/
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+.wrangler/
+.dev.vars

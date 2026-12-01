@@ -1,0 +1,18 @@
+#!/bin/sh
+# Conventional Commits + message quality. POSIX sh (macOS/Linux).
+set -eu
+msg_file="$1"
+subject="$(sed -n '1p' "$msg_file")"
+fail() { echo "commit-msg: $1" >&2; echo "  got: $subject" >&2; exit 1; }
+
+case "$subject" in Merge*|Revert*|fixup!*|squash!*) exit 0 ;; esac
+
+printf '%s' "$subject" | grep -Eq '^(build|chore|ci|deps|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9-]+\))?(!)?: .+' \
+  || fail "header must match <type>(<scope>): <Subject>  e.g. feat(core): Add refund invariants"
+[ "${#subject}" -le 70 ] || fail "subject must be <= 70 characters"
+text="$(printf '%s' "$subject" | sed 's/^[^:]*: //')"
+printf '%s' "$text" | cut -c1 | grep -Eq '[A-Z]' || fail "subject must start with a capital letter"
+if printf '%s' "$text" | grep -Eq '\.$'; then fail "subject must not end with a period"; fi
+if grep -v '^#' "$msg_file" | awk 'length > 100 { found=1 } END { exit !found }'; then
+  fail "body lines must be <= 100 characters"
+fi
