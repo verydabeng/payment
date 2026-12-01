@@ -10,7 +10,7 @@ A white-label **payment orchestration skeleton** with one canonical (ISO-aligned
 
 ## Docs
 - Provider spec analysis: [`docs/providers/`](docs/providers) ([comparison & canonical model](docs/providers/comparison.md))
-- ADRs: [canonical model](docs/adr/0001-canonical-payment-model.md) · [white-label multi-tenancy](docs/adr/0002-white-label-multi-tenancy.md) · [key management & rotation](docs/adr/0003-key-management-and-rotation.md)
+- ADRs: [canonical model](docs/adr/0001-canonical-payment-model.md) · [white-label multi-tenancy](docs/adr/0002-white-label-multi-tenancy.md) · [key management & rotation](docs/adr/0003-key-management-and-rotation.md) · [agentic commerce](docs/adr/0004-agentic-commerce.md)
 
 ## Modules
 | Module | What |
