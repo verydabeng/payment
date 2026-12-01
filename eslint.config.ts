@@ -12,6 +12,8 @@ const PROVIDER_IDS = ['stripe', 'checkout', 'square'];
 
 const config: TSESLint.FlatConfig.ConfigArray = [
   { ignores: ['**/node_modules/**', '**/dist/**', 'coverage/**', 'tools/lint-fixtures/**'] },
+  // No inline `eslint-disable`: exceptions live here, reviewed, never sprinkled in code.
+  { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' } },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,
@@ -107,6 +109,10 @@ const config: TSESLint.FlatConfig.ConfigArray = [
     // The boundary modules: the one transport allowed to call fetch, the one parser allowed to JSON.parse.
     files: ['packages/connector-kit/src/transport.ts'],
     rules: { 'no-restricted-globals': 'off' },
+  },
+  {
+    files: ['packages/connector-kit/src/logger.ts'],
+    rules: { 'no-console': 'off' },
   },
   {
     files: ['packages/connector-kit/src/parse.ts'],

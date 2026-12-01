@@ -30,7 +30,10 @@ describe('lint guardrails fire on known-bad code', () => {
   for (const file of listFixtures(fixturesDir)) {
     it(relative(fixturesDir, file), async () => {
       const [result] = await eslint.lintFiles([file]);
-      const actual = [...new Set(result?.messages.map((m) => m.ruleId ?? `fatal: ${m.message}`))].sort();
+      const id = (m: { ruleId: string | null; message: string }): string =>
+        m.ruleId ??
+        (m.message.includes("'noInlineConfig'") ? 'inline-config-ignored' : `fatal: ${m.message}`);
+      const actual = [...new Set(result?.messages.map(id))].sort();
       expect(actual).toEqual(expectedRules(readFileSync(file, 'utf8')));
     });
   }
