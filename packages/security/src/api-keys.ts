@@ -1,4 +1,13 @@
-import { err, instant, ok, SecretValue, type Instant, type Result, type TenantId } from '@payment/core';
+import {
+  err,
+  instant,
+  memoizeByObject,
+  ok,
+  SecretValue,
+  type Instant,
+  type Result,
+  type TenantId,
+} from '@payment/core';
 import { constantTimeEqual, randomBase62, utf8 } from './bytes.ts';
 
 export type ApiKeyStatus = 'active' | 'expiring' | 'revoked';
@@ -24,14 +33,13 @@ export type ApiKeyError =
 
 const FORMAT = /^pk_(test|live)_([0-9A-Za-z]{16})_([0-9A-Za-z]{43})$/;
 
+/** Imported once per pepper per isolate: key import is the costliest step of verifying a request. */
+const hmacKey = memoizeByObject((pepper: SecretValue): Promise<CryptoKey> =>
+  crypto.subtle.importKey('raw', utf8(pepper.reveal()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']),
+);
+
 async function hmacHex(pepper: SecretValue, secret: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    utf8(pepper.reveal()),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
+  const key = await hmacKey(pepper);
   return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8(secret)))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');

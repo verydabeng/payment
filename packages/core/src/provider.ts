@@ -12,6 +12,13 @@ export interface ProviderCapabilities {
   readonly asyncPostAuthOperations: boolean;
   /** Can void knowing only the idempotency key (e.g. Square): resolves ambiguous creates. */
   readonly voidByIdempotencyKey: boolean;
+  /**
+   * How long the provider honours an idempotency key. Resending after this could execute TWICE, so
+   * recovery never resends past it; the payment is flagged for review instead.
+   */
+  readonly idempotencyWindowMs: number;
+  /** How long an uncaptured authorisation stays open before the provider expires it. */
+  readonly authorizationWindowMs: number;
 }
 
 export interface CustomerAction {

@@ -35,6 +35,12 @@ export const parseAttemptId = (s: string): Result<AttemptId, IdError> => parseId
 export const parseProviderId = (s: string): Result<ProviderId, IdError> =>
   isProvider(s) ? ok(s) : err({ kind: 'invalid_id', type: 'ProviderId', input: s });
 
+/** `t` plus a non-negative duration, saturating at the largest safe instant. */
+export function later(t: Instant, ms: number): Instant {
+  const n = Math.min(t + Math.max(0, Math.round(ms)), Number.MAX_SAFE_INTEGER);
+  return isInstant(n) ? n : t;
+}
+
 export function instant(epochMillis: number): Result<Instant, IdError> {
   return isInstant(epochMillis)
     ? ok(epochMillis)

@@ -117,10 +117,16 @@ describe('authorize', () => {
     );
     await fc.assert(
       fc.asyncProperty(fc.array(answer, { minLength: 1, maxLength: 4 }), async (answers) => {
-        const { net, orchestrator } = setup({ maxAttempts: 3 });
+        const { net, orchestrator, tick } = setup({ maxAttempts: 2 });
         net.script('stripe', ...answers);
         net.script('square', squarePayment('APPROVED'));
         await orchestrator.authorize(command());
+        // Recovery keeps going after the request: the rule must hold across alarm runs too.
+        await answers.reduce(async (prev) => {
+          await prev;
+          tick(60_000);
+          await orchestrator.reconcile(command().paymentId);
+        }, Promise.resolve());
         const stripeAnswers = answers.slice(0, net.sent('stripe').length);
         const ambiguous = stripeAnswers.some(
           (a) => a.kind === 'no_response' || (a.kind === 'response' && a.response.status >= 500),

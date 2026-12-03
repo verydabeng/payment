@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { SecretValue } from '@payment/core';
-import { hmacSha256Base64, runFlow } from '@payment/connector-kit';
+import { hmacSha256Base64 } from '@payment/connector-kit';
 import {
   json,
   NOW_FOR_FIXTURES,
   ReplayTransport,
   sampleAuthorizeInput,
+  runTestFlow,
 } from '@payment/connector-kit/testing';
 import { connectorById } from '@payment/connectors';
 
@@ -28,7 +29,7 @@ describe('square specifics', () => {
 
   it('a 400 INVALID_REQUEST_ERROR is a rejection, not a decline', async () => {
     if (c === null) throw new Error('not registered');
-    const o = await runFlow(
+    const o = await runTestFlow(
       c.flows.authorize,
       sampleAuthorizeInput(),
       ctx,
@@ -41,7 +42,7 @@ describe('square specifics', () => {
 
   it('402 verification required maps to authentication_required', async () => {
     if (c === null) throw new Error('not registered');
-    const o = await runFlow(
+    const o = await runTestFlow(
       c.flows.authorize,
       sampleAuthorizeInput(),
       ctx,

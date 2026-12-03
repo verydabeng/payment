@@ -2,15 +2,16 @@ import type { Outcome } from '@payment/core';
 import type { HttpTransport } from './transport.ts';
 import type { ConnectorContext, FlowSpec } from './types.ts';
 
-export const DEFAULT_TIMEOUT_MS = 15_000;
-
-/** Run one flow: build, send, classify. Transport failures are classified here, uniformly for every connector. */
+/**
+ * Run one flow: build, send, classify. Transport failures are classified here, uniformly for every connector.
+ * `timeoutMs` is required: the caller derives it from its request deadline, so no call can outlive the request.
+ */
 export async function runFlow<In, Out>(
   flow: FlowSpec<In, Out>,
   input: In,
   ctx: ConnectorContext,
   transport: HttpTransport,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  timeoutMs: number,
 ): Promise<Outcome<Out>> {
   const request = flow.build(input, ctx);
   if (!request.ok) {

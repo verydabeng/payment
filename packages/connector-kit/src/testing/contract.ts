@@ -11,7 +11,7 @@ import {
   type PaymentStatus,
   type SecretValue,
 } from '@payment/core';
-import { runFlow } from '../execute.ts';
+import { runTestFlow as runFlow } from './run.ts';
 import type { AuthorizeInput, Connector, ConnectorContext, HttpResponse, InboundWebhook } from '../types.ts';
 import { ReplayTransport } from './replay-transport.ts';
 

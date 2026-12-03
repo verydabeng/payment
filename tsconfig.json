@@ -23,6 +23,12 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "tools/**/*.ts", "*.config.ts"],
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts",
+    "apps/*/test/**/*.ts",
+    "tools/**/*.ts",
+    "*.config.ts"
+  ],
   "exclude": ["**/node_modules/**", "**/dist/**"]
 }

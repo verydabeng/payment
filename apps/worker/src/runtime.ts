@@ -16,9 +16,12 @@ import {
 } from '@payment/connector-kit';
 import { CONNECTORS, StripeSimulator } from '@payment/connectors';
 import { contextFromEnv } from './config.ts';
-import type { AccountResolver, Clock } from '@payment/orchestrator';
+import type { AccountResolver, Clock, Random } from '@payment/orchestrator';
 
 export const clock: Clock = { now: (): Instant => must(instant(Date.now())) };
+
+/** Uniform in [0, 1) from the platform CSPRNG (Math.random is banned repo-wide). */
+export const random: Random = { next: () => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32 };
 
 export const ids: IdGenerator = {
   paymentId: () => must(parsePaymentId(`pay_${crypto.randomUUID()}`)),

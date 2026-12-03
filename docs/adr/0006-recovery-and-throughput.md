@@ -1,0 +1,72 @@
+# ADR 0006 — Recoverability and throughput, enforced in code
+
+- Status: Accepted
+- Date: 2026-12-03
+
+## Context
+
+Two requirements: no payment may get stuck or be executed twice, whatever crashes; and the system must
+sustain high TPS as the repo grows. An audit (`brain/plans/hardening.md`) found payments could get stuck
+forever: the alarm was set only after the provider call returned, a capture's amount wasn't saved
+before sending, ambiguous refunds were never resumed. It also found that recovery replayed requests with
+no regard for how long providers honour idempotency keys, which after the window means a second charge.
+
+Targets until real numbers replace them: **1,000 TPS sustained per deployment, p99 gateway overhead
+< 50 ms excluding provider time, no payment uncertain > 24 h without a review flag.**
+
+## Decision: recovery
+
+1. **Intent before action (write-ahead).** Before any provider call, the record holds everything needed
+   to resend the identical request (attempt id, operation key, amount, refund reservation), in ONE write.
+2. **The follow-up is part of the record.** `followUp` is recomputed on every write (`recovery.ts`), and
+   the Durable Object writes the alarm with the record with no await in between, so the platform commits
+   them together. Work that needs a follow-up can never be durable without the alarm that performs it.
+3. **Atomic read-modify-write only.** `PaymentStore` has `insert` and `update(id, fn)`, no blind `put`, so
+   a copy held across a provider call can't overwrite a concurrent webhook or refund (a lost update that
+   the old code allowed and the interleaving test reproduces).
+4. **Recovery treats a found attempt as ambiguous.** An attempt or operation found by recovery may have
+   executed before the crash: it is marked `unknown` before replay, and a "not executed" answer to a
+   resumed call proves nothing. No failover, no refusal, after that.
+5. **Never resend past the idempotency window** (`ProviderCapabilities.idempotencyWindowMs`). Past it, the
+   payment is flagged for review instead: a person, or a provider search, must decide.
+6. **Bounded self-healing.** Backoff with jitter (30 s doubling to 1 h); after 12 unresolved wake-ups the
+   payment is flagged (`review`) and the observer alerts, and retrying continues. Authorized payments wake
+   once, at their authorization window, instead of polling.
+7. **Level-triggered side effects.** The KV index (`ref:` for webhook routing, `watch:` for payments with
+   pending recovery) is derived from the record and converged after each call; while it's behind, the
+   alarm stays armed to retry it. A cron sweep pokes `watch:` payments as a net under platform alarm loss.
+8. **Single flight.** Concurrent duplicates of one operation (or recovery racing a request) join the call
+   in flight instead of sending the same key twice (providers answer 409).
+
+## Decision: throughput
+
+- A request has one **deadline** (`Limits.budgetMs`); every provider call gets the remaining time, and a
+  call that can't start in time is deferred to the alarm (the intent is already durable). `runFlow` has no
+  default timeout, so no call can be made without one.
+- **At most one quick retry in a request** (`RetryPolicy.maxAttempts: 1 | 2`, a type). Longer retry chains
+  belong to the alarm, never to a request holding a connection and a Durable Object.
+- **Bounded storage per payment**: webhook dedupe ids live in the record, capped at 64 (older duplicates
+  are harmless: snapshots are monotonic); KV entries carry TTLs.
+- **Per-isolate caching only through `memoizeByObject`** (config, gateway, imported HMAC keys).
+
+## Enforcement
+
+| Guarantee                                                       | Enforced by                                                    |
+| --------------------------------------------------------------- | -------------------------------------------------------------- |
+| Every state-changing flow survives a crash at any step          | `packages/orchestrator/test/crash.test.ts` (exhaustive over k) |
+| A new state-changing method can't skip crash coverage           | same test: public methods must be listed in a scenario         |
+| No lost update under any interleaving                           | `recovery.test.ts` (fast-check scheduler) + no `put` in port   |
+| Storage round trips and provider calls per operation don't grow | `packages/orchestrator/test/io-budget.test.ts`                 |
+| One deadline, one quick retry                                   | types (`runFlow` timeout required, `maxAttempts: 1 \| 2`)      |
+| Crash/restart, capture, refund, liveness                        | `models/Recovery.tla` (TLC in CI)                              |
+
+The crash test was checked against three re-introduced bugs (no resume of operations; no ambiguity on
+recovered attempts; "not executed" on a resumed send trusted) and fails on each.
+
+## Consequences
+
+- A payment whose request ran out of budget answers `created`/`processing`; clients poll or wait for the
+  webhook. Recovery after a deferral is conservative (no failover).
+- Square's and Checkout.com's idempotency windows are undocumented: we assume 24 h (⚠️ verify in sandbox).
+- Stripe partial capture releases the rest of the authorisation, so the payment is `captured`, matching
+  the provider's own numbers.

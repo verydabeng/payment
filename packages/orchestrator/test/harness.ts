@@ -1,14 +1,10 @@
 import {
-  instant,
   money,
-  parseAttemptId,
   parseCurrency,
   parsePaymentId,
   parseProviderId,
-  parseRefundId,
   parseTenantId,
   SecretValue,
-  type Instant,
   type Money,
   type ProviderId,
   type Result,
@@ -16,7 +12,8 @@ import {
 import type { ConnectorContext, HttpRequest, HttpTransport, TransportResult } from '@payment/connector-kit';
 import { json } from '@payment/connector-kit/testing';
 import { CONNECTORS } from '@payment/connectors';
-import { InMemoryPaymentStore, Orchestrator, type AuthorizeCommand } from '@payment/orchestrator';
+import { Orchestrator, type AuthorizeCommand } from '@payment/orchestrator';
+import { testClock, testDeps } from '@payment/orchestrator/testing';
 
 export function unwrap<T, E>(r: Result<T, E>): T {
   if (!r.ok)
@@ -40,6 +37,8 @@ export class ScriptedNetwork implements HttpTransport {
   readonly requests: { provider: string; request: HttpRequest }[] = [];
   readonly #queues = new Map<string, TransportResult[]>();
   onSend: ((provider: string, request: HttpRequest) => void) | null = null;
+  /** Wraps each response, e.g. with fast-check's scheduler to explore every interleaving. */
+  gate: (<T>(result: Promise<T>) => Promise<T>) | null = null;
 
   script(provider: string, ...results: TransportResult[]): this {
     this.#queues.set(provider, [...(this.#queues.get(provider) ?? []), ...results]);
@@ -55,7 +54,10 @@ export class ScriptedNetwork implements HttpTransport {
     this.requests.push({ provider, request });
     this.onSend?.(provider, request);
     const next = this.#queues.get(provider)?.shift();
-    return Promise.resolve(next ?? { kind: 'no_response', message: `nothing scripted for ${provider}` });
+    const result: Promise<TransportResult> = Promise.resolve(
+      next ?? { kind: 'no_response', message: `nothing scripted for ${provider}` },
+    );
+    return this.gate === null ? result : this.gate(result);
   }
 }
 
@@ -77,39 +79,41 @@ export const stripePI = (status: string, extra: Record<string, unknown> = {}): T
     currency: 'usd',
     ...extra,
   });
+export const stripeRefund = (id: string, minor: bigint, status = 'succeeded'): TransportResult =>
+  reply(200, {
+    id,
+    object: 'refund',
+    amount: Number(minor),
+    currency: 'usd',
+    status,
+    payment_intent: 'pi_1',
+  });
+
 export const squarePayment = (status: string): TransportResult =>
   reply(200, { payment: { id: 'sq_1', status, amount_money: { amount: 1000, currency: 'USD' } } });
 
-let counter = 0;
-const seq = (): string => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`;
-
-export function setup(opts: { routing?: string[]; maxAttempts?: number } = {}) {
+export function setup(opts: { routing?: string[]; maxAttempts?: 1 | 2 } = {}) {
   const net = new ScriptedNetwork();
-  const store = new InMemoryPaymentStore();
-  let now: Instant = unwrap(instant(1_764_547_200_000));
+  const clock = testClock();
   const ctxFor = (provider: string): ConnectorContext => ({
     baseUrl: HOSTS[provider] ?? '',
     secrets: { secretKey: new SecretValue('sk'), accessToken: new SecretValue('tok') },
     settings: { processingChannelId: 'pc_1', locationId: 'L1' },
   });
-  const orchestrator = new Orchestrator({
-    store,
-    connectors: CONNECTORS,
-    accounts: { resolve: (_tenant, provider) => Promise.resolve(ctxFor(provider)) },
-    transport: net,
-    clock: { now: () => now },
-    ids: {
-      paymentId: () => unwrap(parsePaymentId(`pay_${seq()}`)),
-      attemptId: () => unwrap(parseAttemptId(seq())),
-      refundId: () => unwrap(parseRefundId(`re_${seq()}`)),
+  const deps = testDeps(
+    {
+      transport: net,
+      connectors: CONNECTORS,
+      accounts: { resolve: (_tenant, provider) => Promise.resolve(ctxFor(provider)) },
+      routing: () => (opts.routing ?? ['stripe', 'square']).map(pid),
     },
-    retry: { maxAttempts: opts.maxAttempts ?? 2, baseDelayMs: 1, sleep: () => Promise.resolve() },
-    routing: () => (opts.routing ?? ['stripe', 'square']).map(pid),
-  });
+    { clock, retry: { maxAttempts: opts.maxAttempts ?? 2, baseDelayMs: 1, sleep: () => Promise.resolve() } },
+  );
+  const orchestrator = new Orchestrator(deps);
   const tick = (ms = 1000): void => {
-    now = unwrap(instant(now + ms));
+    clock.advance(ms);
   };
-  return { net, store, orchestrator, tick };
+  return { net, store: deps.store, orchestrator, tick, deps };
 }
 
 export function command(overrides: Partial<AuthorizeCommand> = {}): AuthorizeCommand {

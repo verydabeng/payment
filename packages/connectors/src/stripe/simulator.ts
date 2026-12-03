@@ -20,6 +20,18 @@ export class StripeSimulator implements HttpTransport {
     return Promise.resolve(this.#handle(request));
   }
 
+  /** Provider-side truth, so tests can prove we never charge, capture or refund more than we record. */
+  ledger(): { intents: number; captured: bigint; refunded: bigint; statuses: string[] } {
+    const minor = (v: string | number | null | undefined): bigint => BigInt(Number(v ?? 0));
+    const intents = [...this.#intents.values()];
+    return {
+      intents: intents.length,
+      captured: intents.reduce((sum, pi) => sum + minor(pi['amount_received']), 0n),
+      refunded: [...this.#refunds.values()].reduce((sum, r) => sum + minor(r['amount']), 0n),
+      statuses: intents.map((pi) => String(pi['status'])),
+    };
+  }
+
   #handle(req: HttpRequest): TransportResult {
     const path = new URL(req.url).pathname;
     const params = new URLSearchParams(req.body ?? '');

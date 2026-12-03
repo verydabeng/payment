@@ -12,6 +12,8 @@ import {
 } from '@payment/core';
 import {
   classifyUnexpected,
+  DAY_MS,
+  HOUR_MS,
   header,
   hmacSha256Hex,
   minorAsNumber,
@@ -136,6 +138,8 @@ export const checkout: Connector = {
     multiplePartialRefunds: true,
     asyncPostAuthOperations: true,
     voidByIdempotencyKey: false,
+    idempotencyWindowMs: 24 * HOUR_MS, // ⚠️ undocumented: assume Stripe's 24h until verified in sandbox
+    authorizationWindowMs: 7 * DAY_MS, // ⚠️ scheme-dependent; 7 days is the common card default
   },
   config: { secrets: ['secretKey'], settings: ['processingChannelId'] },
   flows: {

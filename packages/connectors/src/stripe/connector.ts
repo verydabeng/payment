@@ -10,6 +10,8 @@ import {
 } from '@payment/core';
 import {
   classifyUnexpected,
+  DAY_MS,
+  HOUR_MS,
   formEncode,
   header,
   hmacSha256Hex,
@@ -121,6 +123,8 @@ export const stripe: Connector = {
     multiplePartialRefunds: true,
     asyncPostAuthOperations: false,
     voidByIdempotencyKey: false,
+    idempotencyWindowMs: 24 * HOUR_MS, // docs: keys kept "at least 24 hours"
+    authorizationWindowMs: 7 * DAY_MS, // card auths expire after ~7 days
   },
   config: { secrets: ['secretKey'], settings: [] },
   flows: {

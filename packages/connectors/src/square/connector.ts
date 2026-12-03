@@ -10,6 +10,8 @@ import {
 } from '@payment/core';
 import {
   classifyUnexpected,
+  DAY_MS,
+  HOUR_MS,
   header,
   hmacSha256Base64,
   minorAsNumber,
@@ -94,6 +96,8 @@ export const square: Connector = {
     multiplePartialRefunds: true,
     asyncPostAuthOperations: false,
     voidByIdempotencyKey: true,
+    idempotencyWindowMs: 24 * HOUR_MS, // ⚠️ retention undocumented: assume 24h until verified in sandbox
+    authorizationWindowMs: 7 * DAY_MS, // delay_duration default for card-not-present
   },
   config: { secrets: ['accessToken'], settings: ['locationId'] },
   flows: {

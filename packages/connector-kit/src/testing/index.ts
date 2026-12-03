@@ -5,3 +5,4 @@ export {
   type ContractFixtures,
 } from './contract.ts';
 export { ReplayTransport, json } from './replay-transport.ts';
+export { runTestFlow } from './run.ts';

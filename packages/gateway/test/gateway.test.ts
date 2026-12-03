@@ -1,17 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  instant,
-  parseAttemptId,
-  parsePaymentId,
-  parseProviderId,
-  parseRefundId,
-  parseTenantId,
-  SecretValue,
-  type Instant,
-} from '@payment/core';
+import { instant, parseProviderId, parseTenantId, SecretValue, type Instant } from '@payment/core';
 import { createLogger, hmacSha256Hex } from '@payment/connector-kit';
 import { CONNECTORS, StripeSimulator } from '@payment/connectors';
-import { InMemoryPaymentStore, Orchestrator } from '@payment/orchestrator';
+import { Orchestrator } from '@payment/orchestrator';
+import { testDeps } from '@payment/orchestrator/testing';
 import { issueApiKey } from '@payment/security';
 import { createGateway, staticTenants } from '@payment/gateway';
 
@@ -30,27 +22,24 @@ async function world() {
   const t1 = await issueApiKey(pepper, must(parseTenantId('tenant_a')), 'test', ['payments']);
   const t2 = await issueApiKey(pepper, must(parseTenantId('tenant_b')), 'test', ['payments']);
   const logs: string[] = [];
-  const orchestrator = new Orchestrator({
-    store: new InMemoryPaymentStore(),
-    connectors: CONNECTORS,
-    accounts: {
-      resolve: () =>
-        Promise.resolve({
-          baseUrl: 'https://api.stripe.sim',
-          secrets: { secretKey: new SecretValue('sk_test_sim') },
-          settings: {},
-        }),
-    },
-    transport: new StripeSimulator(),
-    clock: { now: () => NOW },
-    ids: {
-      paymentId: () => must(parsePaymentId(`pay_${uuid()}`)),
-      attemptId: () => must(parseAttemptId(uuid())),
-      refundId: () => must(parseRefundId(`re_${uuid()}`)),
-    },
-    retry: { maxAttempts: 2, baseDelayMs: 1, sleep: () => Promise.resolve() },
-    routing: () => [must(parseProviderId('stripe'))],
-  });
+  const orchestrator = new Orchestrator(
+    testDeps(
+      {
+        connectors: CONNECTORS,
+        accounts: {
+          resolve: () =>
+            Promise.resolve({
+              baseUrl: 'https://api.stripe.sim',
+              secrets: { secretKey: new SecretValue('sk_test_sim') },
+              settings: {},
+            }),
+        },
+        transport: new StripeSimulator(),
+        routing: () => [must(parseProviderId('stripe'))],
+      },
+      { clock: { now: () => NOW } },
+    ),
+  );
   const handle = createGateway({
     payments: orchestrator,
     tenants: staticTenants({

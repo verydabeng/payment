@@ -41,6 +41,8 @@ export const CAPS: ProviderCapabilities = {
   multiplePartialRefunds: true,
   asyncPostAuthOperations: false,
   voidByIdempotencyKey: false,
+  idempotencyWindowMs: 86_400_000,
+  authorizationWindowMs: 604_800_000,
 };
 export const SQUARE_LIKE: ProviderCapabilities = {
   ...CAPS,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseCurrency, SecretValue } from '@payment/core';
-import { hmacSha256Hex, runFlow } from '@payment/connector-kit';
-import { json, NOW_FOR_FIXTURES, ReplayTransport } from '@payment/connector-kit/testing';
+import { hmacSha256Hex } from '@payment/connector-kit';
+import { json, NOW_FOR_FIXTURES, ReplayTransport, runTestFlow } from '@payment/connector-kit/testing';
 import { connectorById } from '@payment/connectors';
 
 const c = connectorById('checkout');
@@ -49,7 +49,7 @@ describe('checkout specifics', () => {
   it('30xxx response codes are hard declines; 4xxxx are risk blocks', async () => {
     if (c === null) throw new Error('not registered');
     const input = (await import('@payment/connector-kit/testing')).sampleAuthorizeInput();
-    const hard = await runFlow(
+    const hard = await runTestFlow(
       c.flows.authorize,
       input,
       ctx,
@@ -58,7 +58,7 @@ describe('checkout specifics', () => {
       ),
     );
     expect(hard).toMatchObject({ kind: 'declined', reason: 'fraud_suspected', declineKind: 'hard' });
-    const risk = await runFlow(
+    const risk = await runTestFlow(
       c.flows.authorize,
       input,
       ctx,
@@ -79,7 +79,7 @@ describe('checkout specifics', () => {
         { id: 'act_r', type: 'Refund', amount: 300, approved: true },
       ]),
     );
-    const o = await runFlow(
+    const o = await runTestFlow(
       c.flows.refundSync,
       { providerRefundRef: 'act_r', providerPaymentRef: 'pay_1', currency: usd.value },
       ctx,
