@@ -1,34 +1,32 @@
 # Feature backlog
 
-Gaps found by comparing the repo (2026-12-02) with our references: Hyperswitch (orchestrator features), ADR 0002-0004 (what we decided but haven't built), and pstack/noodle (repo/agent tooling). Tiers: **Now** = unblocks real use, **Next** = makes it a credible orchestrator, **Later** = depth.
+Gaps found by comparing the repo (2026-12-02; auth expiry and circuit breaker since built, ADR 0006) with our references: Hyperswitch (orchestrator features), ADR 0002-0004 (what we decided but haven't built), and pstack/noodle (repo/agent tooling). Tiers: **Now** = unblocks real use, **Next** = makes it a credible orchestrator, **Later** = depth.
 
 Each item names its reference so an agent can find the reasoning. When you build one, move it to `roadmap.md` as ✅.
 
 ## 1. Payments
 
-| Tier  | Feature                                                                        | Why / reference                                            |
-| ----- | ------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| Now   | 3DS return flow: `POST /v1/payments/:id/complete` after redirect               | `requires_action` exists but nothing resumes it (ADR 0001) |
-| Now   | Auth expiry: move `authorized` → `expired` (Stripe ~7d, Square `delay_action`) | status exists, nothing drives it; DO alarm can             |
-| Now   | Sandbox smoke suite + recorded contract fixtures                               | fixtures are doc-derived; ⚠️ items in `docs/providers/*`   |
-| Now   | Stripe ambiguous-create recovery via `metadata[attempt_id]` search             | Stripe caches 500s (`codebase/orchestrator-rules`)         |
-| Next  | Customers + saved payment methods (vault)                                      | Hyperswitch locker; enables recurring and real failover    |
-| Next  | Network tokens / multi-PSP tokens                                              | failover today needs a token per provider                  |
-| Next  | Recurring / stored credentials (CIT/MIT), subscriptions                        | Hyperswitch mandates                                       |
-| Next  | Disputes / chargebacks (webhooks, evidence submission)                         | Hyperswitch dispute flows; ADR 0004 §8 evidence            |
-| Next  | Incremental authorization, multiple partial captures per provider              | Hyperswitch flows                                          |
-| Later | Payouts                                                                        | Hyperswitch payouts                                        |
-| Later | Wallets (Apple/Google Pay), bank debits (ACH/SEPA), BNPL, local methods        | payment-method coverage                                    |
-| Later | Multi-currency presentment / FX                                                | `currencies` capability is the hook                        |
+| Tier  | Feature                                                                 | Why / reference                                            |
+| ----- | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Now   | 3DS return flow: `POST /v1/payments/:id/complete` after redirect        | `requires_action` exists but nothing resumes it (ADR 0001) |
+| Now   | Sandbox smoke suite + recorded contract fixtures                        | fixtures are doc-derived; ⚠️ items in `docs/providers/*`   |
+| Now   | Stripe ambiguous-create recovery via `metadata[attempt_id]` search      | Stripe caches 500s (`codebase/orchestrator-rules`)         |
+| Next  | Customers + saved payment methods (vault)                               | Hyperswitch locker; enables recurring and real failover    |
+| Next  | Network tokens / multi-PSP tokens                                       | failover today needs a token per provider                  |
+| Next  | Recurring / stored credentials (CIT/MIT), subscriptions                 | Hyperswitch mandates                                       |
+| Next  | Disputes / chargebacks (webhooks, evidence submission)                  | Hyperswitch dispute flows; ADR 0004 §8 evidence            |
+| Next  | Incremental authorization, multiple partial captures per provider       | Hyperswitch flows                                          |
+| Later | Payouts                                                                 | Hyperswitch payouts                                        |
+| Later | Wallets (Apple/Google Pay), bank debits (ACH/SEPA), BNPL, local methods | payment-method coverage                                    |
+| Later | Multi-currency presentment / FX                                         | `currencies` capability is the hook                        |
 
 ## 2. Routing & resilience
 
-| Tier  | Feature                                                                      | Why / reference                                                  |
-| ----- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Next  | Per-provider health + circuit breaker (skip a failing PSP before calling it) | original plan (Resilience4j equivalent)                          |
-| Next  | Rule-based routing (currency, amount, BIN/country, tenant rules)             | Hyperswitch routing; today: static ordered list                  |
-| Later | Success-rate / cost-based (adaptive) routing                                 | Hyperswitch "intelligent routing"                                |
-| Later | Soft-decline retry on another PSP (only for decline codes proven safe)       | Hyperswitch step-up retries; needs the TLA+ model extended first |
+| Tier  | Feature                                                                | Why / reference                                                  |
+| ----- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Next  | Rule-based routing (currency, amount, BIN/country, tenant rules)       | Hyperswitch routing; today: static ordered list                  |
+| Later | Success-rate / cost-based (adaptive) routing                           | Hyperswitch "intelligent routing"                                |
+| Later | Soft-decline retry on another PSP (only for decline codes proven safe) | Hyperswitch step-up retries; needs the TLA+ model extended first |
 
 ## 3. Tenancy, keys, admin (ADR 0002 / 0003)
 
@@ -61,14 +59,14 @@ Each item names its reference so an agent can find the reasoning. When you build
 
 ## 5. Data, ops, observability
 
-| Tier  | Feature                                                                          | Why / reference                                         |
-| ----- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Now   | Payment event timeline (every status change, provider call, webhook) per payment | debugging + disputes; today only current state          |
-| Next  | Listing/search API (D1 read model): payments by tenant, status, date             | DO per payment can't be listed                          |
-| Next  | Webhook dead-letter + replay tool (Queues)                                       | events for unknown payments are only retried by the PSP |
-| Next  | Metrics + alerts: auth rate per PSP, unknown count, reconcile backlog            | operability                                             |
-| Later | Settlement-file reconciliation (provider payouts vs our ledger)                  | real reconciliation                                     |
-| Later | Double-entry ledger (balances, fees)                                             | "next experiments" in the original plan                 |
+| Tier  | Feature                                                                                                   | Why / reference                                         |
+| ----- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Now   | Payment event timeline (every status change, provider call, webhook) per payment                          | debugging + disputes; today only current state          |
+| Next  | Listing/search API (D1 read model): payments by tenant, status, date                                      | DO per payment can't be listed                          |
+| Next  | Webhook dead-letter + replay tool (Queues)                                                                | events for unknown payments are only retried by the PSP |
+| Next  | Dashboards + alerts over the existing log lines (`provider call`, `payment wake`, `payment needs review`) | operability; the signals exist (ADR 0006)               |
+| Later | Settlement-file reconciliation (provider payouts vs our ledger)                                           | real reconciliation                                     |
+| Later | Double-entry ledger (balances, fees)                                                                      | "next experiments" in the original plan                 |
 
 ## 6. Interfaces
 

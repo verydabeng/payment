@@ -34,6 +34,7 @@ Copy `src/stripe/` as the template. Rules you'll otherwise trip on (all lint-enf
 - HTTP: you never call fetch. `build` returns an `HttpRequest`; `parse` classifies an `HttpResponse`.
 - Secrets/settings: `secret(ctx, 'name')` / `setting(ctx, 'name')`; declare the names in `config`.
 - Idempotency key: authorize uses `input.attemptId`; others use `input.idempotencyKey`.
+- Webhook signatures: check every active secret with `anySecretMatches` (parallel, no early exit); no `await` in a loop.
 
 ## 3. Classification (the part that matters)
 
@@ -55,6 +56,11 @@ Use `classifyUnexpected(res)` for anything you don't recognise and `unparseable(
 ## 4. Register + declare capabilities
 
 Add one line to `packages/connectors/src/registry.ts`. Capabilities (`partialCapture`, `asyncPostAuthOperations`, …) are how the orchestrator adapts; never branch on provider id outside your folder (lint-enforced).
+
+Two capabilities drive crash recovery (ADR 0006); take them from the provider's docs and cite the source:
+
+- `idempotencyWindowMs`: how long the provider remembers an idempotency key. Recovery never resends past it (it would execute twice) and flags the payment for review instead. If undocumented, assume 24 h, mark it ⚠️ and verify in sandbox.
+- `authorizationWindowMs`: how long an authorization stays capturable. The payment wakes then to sync its expiry.
 
 ## 5. Contract test = definition of done
 

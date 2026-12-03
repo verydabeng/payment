@@ -139,7 +139,9 @@ export const checkout: Connector = {
     multiplePartialRefunds: true,
     asyncPostAuthOperations: true,
     voidByIdempotencyKey: false,
-    idempotencyWindowMs: 24 * HOUR_MS, // ⚠️ undocumented: assume Stripe's 24h until verified in sandbox
+    // Docs: 2xx responses cached 72h (docs/providers/checkout.md). 24h is deliberately shorter: past the
+    // window recovery flags for review instead of resending, so erring short is the safe side.
+    idempotencyWindowMs: 24 * HOUR_MS,
     authorizationWindowMs: 7 * DAY_MS, // ⚠️ scheme-dependent; 7 days is the common card default
   },
   config: { secrets: ['secretKey'], settings: ['processingChannelId'] },
@@ -251,7 +253,8 @@ export const checkout: Connector = {
         (expected) => timingSafeEqual(signature, expected),
       );
       if (!matched) return err({ kind: 'bad_signature' });
-      // No timestamp in the scheme: replay protection is the event-id dedupe in the gateway.
+      // No timestamp in the scheme: replay protection is the orchestrator's per-payment event-id dedupe
+      // (`seenEvents`); an older replay is harmless because snapshots never move a payment backwards.
 
       const event = parseJson(webhook.rawBody, Event);
       if (!event.ok) return err({ kind: 'malformed', reason: event.error });

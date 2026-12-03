@@ -18,7 +18,7 @@ We want to add more providers later without touching the core or the app.
 
 ## Decision
 
-1. Core and app code use only a **canonical model**: `Money`, `PaymentStatus`, `Outcome`, `DeclineReason`, `ProviderSnapshot`, `CanonicalEvent`, `ProviderCapabilities`. It is defined in `payment-core`, which has no Spring or provider dependencies.
+1. Core and app code use only a **canonical model**: `Money`, `PaymentStatus`, `Outcome`, `DeclineReason`, `ProviderSnapshot`, `CanonicalEvent`, `ProviderCapabilities`. It is defined in `@payment/core`, which has no provider dependencies and no IO (ADR 0005 replaced the original Kotlin `payment-core` module).
 2. Each provider is one module implementing `PaymentProviderAdapter`. It acts as an **anti-corruption layer** made of a client, a request mapper, an outcome classifier, a webhook verifier and an event mapper. Provider DTOs never leave the module.
 3. Adapters classify **every** response into an `Outcome`. `Ambiguous` (5xx or timeout after send) is a first-class outcome, and the orchestrator never fails over on it.
 4. Webhooks are mapped **by object state, not event name**, into a `ProviderSnapshot`. The app applies only monotonic transitions.

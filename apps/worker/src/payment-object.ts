@@ -119,7 +119,10 @@ export class PaymentObject extends DurableObject<Env> {
     return this.#then(this.#orchestrator.applyEvent(event));
   }
 
-  /** The payment wakes itself: no cron scan needed for recovery. Never throws (the platform gives up on alarms that keep throwing). */
+  /**
+   * The payment wakes itself: the primary recovery path (the cron sweep is only a safety net under
+   * lost alarms). Never throws: the platform gives up on alarms that keep throwing.
+   */
   override async alarm(): Promise<void> {
     await this.heal();
   }

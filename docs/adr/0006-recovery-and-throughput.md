@@ -91,6 +91,8 @@ recovered attempts; "not executed" on a resumed send trusted) and fails on each.
 
 - A payment whose request ran out of budget answers `created`/`processing`; clients poll or wait for the
   webhook. Recovery after a deferral is conservative (no failover).
-- Square's and Checkout.com's idempotency windows are undocumented: we assume 24 h (⚠️ verify in sandbox).
+- Idempotency windows: Stripe documents ≥ 24 h; Checkout.com 72 h (2xx responses only); Square doesn't
+  document one. All three are set to 24 h: shorter than real only costs an earlier review flag, longer
+  would cost a double execution. ⚠️ Verify Square's in sandbox.
 - Stripe partial capture releases the rest of the authorisation, so the payment is `captured`, matching
   the provider's own numbers.
