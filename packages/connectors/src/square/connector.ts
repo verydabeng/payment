@@ -9,6 +9,7 @@ import {
   type Result,
 } from '@payment/core';
 import {
+  anySecretMatches,
   classifyUnexpected,
   DAY_MS,
   HOUR_MS,
@@ -154,11 +155,11 @@ export const square: Connector = {
       const signature = header(webhook.headers, 'x-square-hmacsha256-signature');
       if (signature === null) return err({ kind: 'missing_signature' });
       // Signed over the exact registered notification URL + body: the URL must match byte for byte.
-      let matched = false;
-      for (const s of secrets) {
-        if (timingSafeEqual(signature, await hmacSha256Base64(s.reveal(), webhook.url + webhook.rawBody)))
-          matched = true;
-      }
+      const matched = await anySecretMatches(
+        secrets,
+        (key) => hmacSha256Base64(key, webhook.url + webhook.rawBody),
+        (expected) => timingSafeEqual(signature, expected),
+      );
       if (!matched) return err({ kind: 'bad_signature' });
 
       const event = parseJson(webhook.rawBody, Event);

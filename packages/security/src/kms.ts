@@ -32,7 +32,7 @@ export class LocalKms implements KeyManagementService {
   }
 
   static async fromConfig(keys: string, active: string): Promise<Result<LocalKms, KmsError>> {
-    const keks = new Map<string, CryptoKey>();
+    const parsed: { id: string; raw: Uint8Array<ArrayBuffer> }[] = [];
     for (const entry of keys
       .split(',')
       .map((e) => e.trim())
@@ -42,8 +42,15 @@ export class LocalKms implements KeyManagementService {
       if (id === undefined || id === '' || raw?.length !== 32) {
         return err({ kind: 'invalid_config', reason: 'each key must be <id>:<base64 of 32 bytes>' });
       }
-      keks.set(id, await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']));
+      parsed.push({ id, raw });
     }
+    const imported = await Promise.all(
+      parsed.map(async ({ id, raw }) => {
+        const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+        return [id, key] as const;
+      }),
+    );
+    const keks: ReadonlyMap<string, CryptoKey> = new Map(imported);
     if (!keks.has(active))
       return err({ kind: 'invalid_config', reason: `active KEK ${active} not in key list` });
     return ok(new LocalKms(keks, active));

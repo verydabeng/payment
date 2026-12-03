@@ -9,6 +9,7 @@ import {
   type Result,
 } from '@payment/core';
 import {
+  anySecretMatches,
   classifyUnexpected,
   DAY_MS,
   HOUR_MS,
@@ -192,11 +193,11 @@ export const stripe: Connector = {
       const sig = parseSignatureHeader(raw);
       if (sig === null) return err({ kind: 'malformed', reason: 'stripe-signature header' });
 
-      let matched = false;
-      for (const s of secrets) {
-        const expected = await hmacSha256Hex(s.reveal(), `${String(sig.t)}.${webhook.rawBody}`);
-        if (sig.v1.some((v) => timingSafeEqual(v, expected))) matched = true;
-      }
+      const matched = await anySecretMatches(
+        secrets,
+        (key) => hmacSha256Hex(key, `${String(sig.t)}.${webhook.rawBody}`),
+        (expected) => sig.v1.some((v) => timingSafeEqual(v, expected)),
+      );
       if (!matched) return err({ kind: 'bad_signature' });
 
       const ageSeconds = Math.abs(Math.floor(now / 1000) - sig.t);

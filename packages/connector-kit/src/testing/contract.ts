@@ -168,8 +168,11 @@ export function runConnectorContract(f: ContractFixtures): void {
       });
 
       it('never leaks a secret into an outcome', async () => {
-        for (const response of [f.authorize.approved, f.authorize.unauthorized, f.authorize.serverError]) {
-          const o = await runFlow(c.flows.authorize, input, ctx, new ReplayTransport().reply(response));
+        const responses = [f.authorize.approved, f.authorize.unauthorized, f.authorize.serverError];
+        const outcomes = await Promise.all(
+          responses.map((r) => runFlow(c.flows.authorize, input, ctx, new ReplayTransport().reply(r))),
+        );
+        for (const o of outcomes) {
           const text = JSON.stringify(o, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
           for (const s of secretValues) expect(text.includes(s)).toBe(false);
         }

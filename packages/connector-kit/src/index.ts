@@ -4,7 +4,7 @@ export { parseJson, header } from './parse.ts';
 export { runFlow } from './execute.ts';
 export { MINUTE_MS, HOUR_MS, DAY_MS } from './durations.ts';
 export { classifyUnexpected, unparseable } from './classify.ts';
-export { hmacSha256Hex, hmacSha256Base64, timingSafeEqual } from './crypto.ts';
+export { anySecretMatches, hmacSha256Hex, hmacSha256Base64, timingSafeEqual } from './crypto.ts';
 export { minorAsNumber, moneyFromProvider } from './amounts.ts';
 export { formEncode, type FormValue } from './form.ts';
 export { secret, setting } from './context.ts';

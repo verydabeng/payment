@@ -1,3 +1,5 @@
+import type { SecretValue } from '@payment/core';
+
 /** Web Crypto helpers (Workers and Node). Signatures are compared in constant time. */
 const encoder = new TextEncoder();
 
@@ -26,4 +28,17 @@ export function timingSafeEqual(a: string, b: string): boolean {
   let diff = x.length ^ y.length;
   for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
   return diff === 0;
+}
+
+/**
+ * Webhook signature check during secret rotation: sign with EVERY active secret in parallel and test
+ * all of them (no early exit, so timing doesn't reveal which secret matched).
+ */
+export async function anySecretMatches(
+  secrets: readonly SecretValue[],
+  sign: (secret: string) => Promise<string>,
+  matches: (expected: string) => boolean,
+): Promise<boolean> {
+  const expected = await Promise.all(secrets.map((s) => sign(s.reveal())));
+  return expected.map(matches).reduce((any, m) => any || m, false);
 }

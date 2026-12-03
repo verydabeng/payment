@@ -8,7 +8,8 @@ Design decisions live in `docs/adr/`, not here. The brain holds working knowledg
 
 - [[codebase/toolchain]]: why TypeScript 6.0 (not 7.0), ESLint config typing, Docker/Colima notes
 - [[codebase/agent-editing]]: format reflows break scripted edits; no inline eslint-disable
-- [[codebase/orchestrator-rules]]: ambiguity taints retries, persist-before-send, no per-request instance state
+- [[codebase/orchestrator-rules]]: ambiguity taints retries, write-ahead intent + alarm, atomic `#change`, idempotency window
+- [[codebase/scalability-lint]]: what the scalability lint rules allow and the sanctioned fixes
 - [[codebase/webhook-deltas]]: delta webhooks (Checkout.com captures) must trigger a re-sync, never a merge
 - [[codebase/snapshot-ordering]]: webhooks may skip states (reachability) but never go backwards
 

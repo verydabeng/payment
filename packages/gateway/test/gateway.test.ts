@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { MAX_BODY_BYTES } from '../src/body.ts';
 import { instant, parseProviderId, parseTenantId, SecretValue, type Instant } from '@payment/core';
 import { createLogger, hmacSha256Hex } from '@payment/connector-kit';
 import { CONNECTORS, StripeSimulator } from '@payment/connectors';
@@ -159,6 +160,33 @@ describe('gateway end to end (Stripe simulator)', () => {
   it('rejects money as a JSON number and invalid decimals', async () => {
     expect((await w.call('POST', '/v1/payments', { ...create, amount: 10.5 })).status).toBe(400);
     expect((await w.call('POST', '/v1/payments', { ...create, amount: '10.505' })).status).toBe(422);
+  });
+
+  it('bounds untrusted input: oversized bodies are 413, oversized fields are 400', async () => {
+    const big = { ...create, reference: 'x'.repeat(MAX_BODY_BYTES) };
+    expect((await w.call('POST', '/v1/payments', big)).status).toBe(413);
+    // Streamed with no content-length: the cap still holds, and reading stops at the cap.
+    const chunk = new TextEncoder().encode('x'.repeat(4096));
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) {
+        pulled += 1;
+        c.enqueue(chunk);
+      },
+    });
+    const streamed = await w.handle(
+      new Request('https://pay.test/v1/payments', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${w.apiKey}`, 'idempotency-key': 'k-stream' },
+        body: stream,
+        duplex: 'half',
+      }),
+    );
+    expect(streamed.status).toBe(413);
+    expect(pulled).toBeLessThan(MAX_BODY_BYTES / chunk.length + 3);
+    const tokens = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`p${String(i)}`, 'tok']));
+    expect((await w.call('POST', '/v1/payments', { ...create, payment_tokens: tokens })).status).toBe(400);
+    expect((await w.call('POST', '/v1/payments', { ...create, amount: '1'.repeat(25) })).status).toBe(400);
   });
 
   it('verifies and applies a signed Stripe webhook; rejects a bad signature', async () => {

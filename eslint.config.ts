@@ -72,6 +72,10 @@ const config: TSESLint.FlatConfig.ConfigArray = [
       'no-param-reassign': 'error',
       // --- payment invariants ---
       'payment/imports-first': 'error',
+      // --- scalability: no state shared across requests; storage stays bounded; no serial awaits ---
+      'payment/no-module-state': 'error',
+      'payment/bounded-storage': 'error',
+      'no-await-in-loop': 'error',
       'payment/no-number-money': 'error',
       'payment/no-provider-branching': ['error', { providerIds: PROVIDER_IDS }],
     },
@@ -123,6 +127,25 @@ const config: TSESLint.FlatConfig.ConfigArray = [
     rules: { 'no-restricted-properties': 'off' },
   },
   {
+    // Untrusted input enters here: every schema bounds its size (see AGENTS.md rule table).
+    files: ['packages/gateway/src/**/*.ts', 'tools/lint-fixtures/gateway/**/*.ts'],
+    rules: {
+      'payment/bounded-input': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.property.name=/^(text|json|arrayBuffer|blob|formData)$/][arguments.length=0]',
+          message: 'Read request bodies with readBody() from ./body.ts: it enforces the size cap.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['packages/gateway/src/body.ts'],
+    rules: { 'no-restricted-syntax': 'off' },
+  },
+  {
     // A connector may branch on its own id; it is the one place that knows it.
     files: ['packages/connectors/src/**/*.ts', 'tools/lint-fixtures/connectors/**/*.ts'],
     rules: { 'payment/no-provider-branching': 'off' },
@@ -132,6 +155,10 @@ const config: TSESLint.FlatConfig.ConfigArray = [
     rules: {
       '@typescript-eslint/explicit-module-boundary-types': 'off',
       'no-restricted-properties': 'off',
+      // Tests are single-request processes; fixture counters at module scope are fine there, and
+      // simulations step through time on purpose.
+      'payment/no-module-state': 'off',
+      'no-await-in-loop': 'off',
     },
   },
 ];

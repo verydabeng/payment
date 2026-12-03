@@ -11,6 +11,7 @@ import {
   type Result,
 } from '@payment/core';
 import {
+  anySecretMatches,
   classifyUnexpected,
   DAY_MS,
   HOUR_MS,
@@ -115,7 +116,7 @@ const REFUND_EVENTS: Readonly<Record<string, RefundSnapshot['status']>> = {
   payment_refund_pending: 'pending',
 };
 /** Events whose payload is a delta (one action), not the payment's full state: re-sync instead. */
-const RESYNC_EVENTS = new Set([
+const RESYNC_EVENTS: ReadonlySet<string> = new Set([
   'payment_captured',
   'payment_capture_declined',
   'payment_capture_pending',
@@ -244,10 +245,11 @@ export const checkout: Connector = {
     async verify(webhook, secrets): Promise<Result<CanonicalEvent, WebhookError>> {
       const signature = header(webhook.headers, 'cko-signature');
       if (signature === null) return err({ kind: 'missing_signature' });
-      let matched = false;
-      for (const s of secrets) {
-        if (timingSafeEqual(signature, await hmacSha256Hex(s.reveal(), webhook.rawBody))) matched = true;
-      }
+      const matched = await anySecretMatches(
+        secrets,
+        (key) => hmacSha256Hex(key, webhook.rawBody),
+        (expected) => timingSafeEqual(signature, expected),
+      );
       if (!matched) return err({ kind: 'bad_signature' });
       // No timestamp in the scheme: replay protection is the event-id dedupe in the gateway.
 

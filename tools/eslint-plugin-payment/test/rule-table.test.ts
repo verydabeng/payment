@@ -43,15 +43,18 @@ describe('AGENTS.md rule table', () => {
     const [kind, target = ''] = token.split(/:(.*)/s);
     it(token, async () => {
       if (kind === 'eslint') {
-        // On for production code, and proven by a fixture.
-        const config: unknown = await new ESLint({ cwd: root }).calculateConfigForFile(
-          'packages/core/src/index.ts',
-        );
-        const severity = ruleSeverity(config, target);
-        expect([2, 'error'], `${target} must be 'error' for packages/**/src`).toContain(severity);
+        // On for production code (or, for `rule@path`, for that file only), and proven by a fixture.
+        // `@` at position 0 belongs to a scoped plugin name (`@typescript-eslint/...`), not a path.
+        const at = target.lastIndexOf('@');
+        const rule = at > 0 ? target.slice(0, at) : target;
+        const scope = at > 0 ? target.slice(at + 1) : 'packages/core/src/index.ts';
+        expect(existsSync(join(root, scope)), `${scope} exists`).toBe(true);
+        const config: unknown = await new ESLint({ cwd: root }).calculateConfigForFile(scope);
+        const severity = ruleSeverity(config, rule);
+        expect([2, 'error'], `${rule} must be 'error' for ${scope}`).toContain(severity);
         expect(
-          fixtureExpectations().has(target),
-          `add a fixture in tools/lint-fixtures that breaks ${target}`,
+          fixtureExpectations().has(rule),
+          `add a fixture in tools/lint-fixtures that breaks ${rule}`,
         ).toBe(true);
       } else if (kind === 'test') {
         expect(existsSync(join(root, target)), `${target} exists`).toBe(true);

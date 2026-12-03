@@ -10,6 +10,7 @@ import {
 } from '@payment/core';
 import { parseJson, type Logger } from '@payment/connector-kit';
 import { connectorById } from '@payment/connectors';
+import { readBody, MAX_BODY_BYTES } from './body.ts';
 import { apiError, fromOrchestrator, type ApiError } from './errors.ts';
 import type { PaymentService, TenantDirectory } from './ports.ts';
 import { paymentView } from './view.ts';
@@ -23,7 +24,16 @@ export interface GatewayDeps {
   readonly publicOrigin: string | null;
 }
 
-const AMOUNT = z.string().regex(/^\d+(\.\d+)?$/, 'decimal string in major units, e.g. "10.50"');
+const AMOUNT = z
+  .string()
+  .max(24)
+  .regex(/^\d+(\.\d+)?$/, 'decimal string in major units, e.g. "10.50"');
+
+/** zod records have no size bound of their own: the sanctioned check (lint: payment/bounded-input). */
+const maxEntries =
+  (n: number) =>
+  (r: object): boolean =>
+    Object.keys(r).length <= n;
 
 const CreatePayment = z.object({
   amount: AMOUNT,
@@ -32,11 +42,18 @@ const CreatePayment = z.object({
   reference: z.string().min(1).max(128),
   /** Provider id -> provider-scoped token. More than one enables failover. */
   payment_tokens: z
-    .record(z.string(), z.string().min(1))
-    .refine((t) => Object.keys(t).length > 0, 'at least one token'),
-  return_url: z.url().nullish(),
+    .record(z.string().max(32), z.string().min(1).max(255))
+    .refine((t) => Object.keys(t).length > 0, 'at least one token')
+    .refine(maxEntries(8), 'at most 8 tokens'),
+  return_url: z.url().max(2048).nullish(),
 });
 const AmountBody = z.object({ amount: AMOUNT.nullish() }).default({});
+
+const tooLarge = apiError(
+  413,
+  'payload_too_large',
+  `request body is larger than ${String(MAX_BODY_BYTES)} bytes`,
+);
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -89,7 +106,9 @@ export function createGateway(d: GatewayDeps): (req: Request) => Promise<Respons
     if (rawId === undefined && req.method === 'POST') {
       const key = idempotencyKey(req);
       if (isError(key)) return fail(key);
-      const raw = await req.text();
+      const read = await readBody(req);
+      if (!read.ok) return fail(tooLarge);
+      const raw = read.value;
       const body = parseJson(raw, CreatePayment);
       if (!body.ok) return fail(apiError(400, 'invalid_request', body.error));
       const amount = money(body.value.amount, body.value.currency.toUpperCase());
@@ -119,7 +138,9 @@ export function createGateway(d: GatewayDeps): (req: Request) => Promise<Respons
 
     const key = idempotencyKey(req);
     if (isError(key)) return fail(key);
-    const text = await req.text();
+    const read = await readBody(req);
+    if (!read.ok) return fail(tooLarge);
+    const text = read.value;
     const body = parseJson(text === '' ? '{}' : text, AmountBody);
     if (!body.ok) return fail(apiError(400, 'invalid_request', body.error));
     const amount = money(body.value.amount, p.amount.currency);
@@ -148,9 +169,11 @@ export function createGateway(d: GatewayDeps): (req: Request) => Promise<Respons
     req.headers.forEach((v, k) => {
       headers[k.toLowerCase()] = v;
     });
+    const read = await readBody(req);
+    if (!read.ok) return fail(tooLarge);
     const inbound = {
       headers,
-      rawBody: await req.text(),
+      rawBody: read.value,
       url: `${d.publicOrigin ?? url.origin}${url.pathname}`,
     };
     const verified = await connector.webhooks.verify(inbound, secrets, d.now());
