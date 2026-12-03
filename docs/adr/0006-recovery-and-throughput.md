@@ -48,17 +48,30 @@ Targets until real numbers replace them: **1,000 TPS sustained per deployment, p
 - **Bounded storage per payment**: webhook dedupe ids live in the record, capped at 64 (older duplicates
   are harmless: snapshots are monotonic); KV entries carry TTLs.
 - **Per-isolate caching only through `memoizeByObject`** (config, gateway, imported HMAC keys).
+- **The provider-ref index stays on KV** (read on every webhook, global, cheap) despite eventual
+  consistency (~60 s). A webhook that beats propagation finds no payment and gets `503 retry_later`;
+  providers retry on a scale of minutes, and the payment's own alarm reconciles without the webhook
+  anyway, so a late or lost webhook costs latency, never correctness. The Durable Object re-checks the
+  ref against its own record (no trust in the index). Revisit only if webhook-driven latency matters
+  (e.g. 3DS completion UX): then route by a ref → id map in a Durable Object.
+- **No unbounded work per request**: mutable module state, unpaged listings, non-expiring KV writes,
+  unbounded input schemas, unbounded body reads and serial awaits in loops are all lint errors.
+- **Budgets that fail the build**: storage round trips and provider calls per operation (exact), CPU
+  per payment flow (~30x headroom over the measured median, to stay CI-noise proof), Worker bundle
+  size (gzip), and an allowlist of runtime dependencies with internal layering.
 
 ## Enforcement
 
-| Guarantee                                                       | Enforced by                                                    |
-| --------------------------------------------------------------- | -------------------------------------------------------------- |
-| Every state-changing flow survives a crash at any step          | `packages/orchestrator/test/crash.test.ts` (exhaustive over k) |
-| A new state-changing method can't skip crash coverage           | same test: public methods must be listed in a scenario         |
-| No lost update under any interleaving                           | `recovery.test.ts` (fast-check scheduler) + no `put` in port   |
-| Storage round trips and provider calls per operation don't grow | `packages/orchestrator/test/io-budget.test.ts`                 |
-| One deadline, one quick retry                                   | types (`runFlow` timeout required, `maxAttempts: 1 \| 2`)      |
-| Crash/restart, capture, refund, liveness                        | `models/Recovery.tla` (TLC in CI)                              |
+| Guarantee                                                       | Enforced by                                                                                                              |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Every state-changing flow survives a crash at any step          | `packages/orchestrator/test/crash.test.ts` (exhaustive over k)                                                           |
+| A new state-changing method can't skip crash coverage           | same test: public methods must be listed in a scenario                                                                   |
+| No lost update under any interleaving                           | `recovery.test.ts` (fast-check scheduler) + no `put` in port                                                             |
+| Storage round trips and provider calls per operation don't grow | `packages/orchestrator/test/io-budget.test.ts`                                                                           |
+| One deadline, one quick retry                                   | types (`runFlow` timeout required, `maxAttempts: 1 \| 2`)                                                                |
+| Crash/restart, capture, refund, liveness                        | `models/Recovery.tla` (TLC in CI)                                                                                        |
+| No unbounded work per request (state, storage, input, loops)    | lint: `payment/no-module-state`, `payment/bounded-storage`, `payment/bounded-input`, `no-await-in-loop`, `readBody` only |
+| CPU, bundle size and dependencies don't grow by accident        | `cpu-budget.test.ts`, `tools/scripts/check-bundle.sh`, `tools/repo-checks/test/dependencies.test.ts`                     |
 
 The crash test was checked against three re-introduced bugs (no resume of operations; no ambiguity on
 recovered attempts; "not executed" on a resumed send trusted) and fails on each.
