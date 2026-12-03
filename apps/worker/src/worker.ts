@@ -1,6 +1,6 @@
 import { err, instant, memoizeByObject, SecretValue, type Instant, type PaymentId } from '@payment/core';
 import { consoleLogger, inBatches } from '@payment/connector-kit';
-import { createGateway, staticTenants, type PaymentService } from '@payment/gateway';
+import { createGateway, DEFAULT_MAX_IN_FLIGHT, staticTenants, type PaymentService } from '@payment/gateway';
 import { apiKeysFromEnv, bootstrapTenants, envString, webhookSecretsFromEnv } from './config.ts';
 import type { Env } from './env.ts';
 import { refKey, WATCH_PREFIX } from './projection.ts';
@@ -65,6 +65,7 @@ const gatewayFor = memoizeByObject((env: Env): Handler => {
     now,
     logger: consoleLogger,
     publicOrigin: env.PUBLIC_ORIGIN === undefined || env.PUBLIC_ORIGIN === '' ? null : env.PUBLIC_ORIGIN,
+    maxInFlight: DEFAULT_MAX_IN_FLIGHT,
   });
 });
 

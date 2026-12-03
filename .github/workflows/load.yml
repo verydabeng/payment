@@ -1,0 +1,24 @@
+# Load test against a deployed environment (ADR 0006 targets). Manual until a staging deployment
+# exists; then add a nightly `schedule:` trigger. Needs repository secrets LOAD_BASE_URL and
+# LOAD_API_KEY, for a deployment that routes Stripe to the in-process simulator.
+name: load
+on:
+  workflow_dispatch:
+    inputs:
+      rate:
+        description: payments per second
+        default: '100'
+      duration:
+        default: '2m'
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: grafana/setup-k6-action@v1
+      - run: k6 run tools/load/payments.k6.js
+        env:
+          BASE_URL: ${{ secrets.LOAD_BASE_URL }}
+          API_KEY: ${{ secrets.LOAD_API_KEY }}
+          RATE: ${{ inputs.rate }}
+          DURATION: ${{ inputs.duration }}

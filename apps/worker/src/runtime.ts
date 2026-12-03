@@ -1,5 +1,6 @@
 import {
   instant,
+  memoizeByObject,
   parseAttemptId,
   parsePaymentId,
   parseProviderId,
@@ -9,13 +10,17 @@ import {
   type ProviderId,
 } from '@payment/core';
 import {
+  consoleLogger,
+  DEFAULT_GUARD,
   FetchTransport,
+  GuardedTransport,
+  type GuardPolicy,
   type HttpRequest,
   type HttpTransport,
   type TransportResult,
 } from '@payment/connector-kit';
 import { CONNECTORS, StripeSimulator } from '@payment/connectors';
-import { contextFromEnv } from './config.ts';
+import { contextFromEnv, envString } from './config.ts';
 import type { AccountResolver, Clock, Random } from '@payment/orchestrator';
 
 export const clock: Clock = { now: (): Instant => must(instant(Date.now())) };
@@ -43,6 +48,24 @@ export class RuntimeTransport implements HttpTransport {
     const host = URL.canParse(request.url) ? new URL(request.url).hostname : '';
     return host === 'api.stripe.sim' ? this.#stripeSim.send(request) : this.#real.send(request, timeoutMs);
   }
+}
+
+/**
+ * The provider transport for this isolate: circuit breaker and concurrency limit per provider host,
+ * one `provider call` log line per call (the latency and error-rate metric). Shared by every payment
+ * object in the isolate (keyed by env), so the breaker sees the isolate's whole traffic.
+ */
+export const transportFor = memoizeByObject(
+  (env: object): HttpTransport =>
+    new GuardedTransport(new RuntimeTransport(), guardFromEnv(env), Date.now, (o) => {
+      consoleLogger.log(o.refused ? 'warn' : 'info', 'provider call', { ...o });
+    }),
+);
+
+/** `PROVIDER_MAX_IN_FLIGHT` (optional): match the merchant's provider rate limit. Invalid → default. */
+export function guardFromEnv(env: object): GuardPolicy {
+  const raw = Number(envString(env, 'PROVIDER_MAX_IN_FLIGHT') ?? NaN);
+  return Number.isInteger(raw) && raw > 0 ? { ...DEFAULT_GUARD, maxInFlight: raw } : DEFAULT_GUARD;
 }
 
 export function accountsFromEnv(env: object): AccountResolver {

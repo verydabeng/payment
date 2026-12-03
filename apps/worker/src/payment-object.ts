@@ -14,7 +14,7 @@ import {
 } from '@payment/orchestrator';
 import type { Env } from './env.ts';
 import { alarmAt, indexWrites, projectionOf, samePublication, type Projection } from './projection.ts';
-import { accountsFromEnv, clock, ids, random, routingFromEnv, RuntimeTransport } from './runtime.ts';
+import { accountsFromEnv, clock, ids, random, routingFromEnv, transportFor } from './runtime.ts';
 
 const RECORD = 'record';
 const PUBLISHED = 'published';
@@ -89,7 +89,7 @@ export class PaymentObject extends DurableObject<Env> {
       },
       connectors: CONNECTORS,
       accounts: accountsFromEnv(env),
-      transport: new RuntimeTransport(),
+      transport: transportFor(env),
       clock,
       random,
       ids,

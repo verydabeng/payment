@@ -13,7 +13,15 @@ const PROVIDER_IDS = ['stripe', 'checkout', 'square'];
 const config: TSESLint.FlatConfig.ConfigArray = [
   // .wrangler/ is wrangler dev's build output: present while the dev server runs.
   {
-    ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', 'coverage/**', 'tools/lint-fixtures/**'],
+    ignores: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/.wrangler/**',
+      'coverage/**',
+      'tools/lint-fixtures/**',
+      // k6 scripts run in k6's own JS runtime, not Node or Workers.
+      'tools/load/**',
+    ],
   },
   // No inline `eslint-disable`: exceptions live here, reviewed, never sprinkled in code.
   { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' } },

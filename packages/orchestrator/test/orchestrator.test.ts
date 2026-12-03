@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import type { CanonicalEvent } from '@payment/core';
+import { GuardedTransport } from '@payment/connector-kit';
+import { Orchestrator } from '../src/index.ts';
 import {
   command,
   pid,
@@ -64,6 +66,17 @@ describe('authorize', () => {
       status: 'authorized',
       provider: 'square',
     });
+  });
+
+  it('an open circuit is a safe failover: the sick provider is never called', async () => {
+    const { net, deps } = setup();
+    const guard = new GuardedTransport(net, { failureThreshold: 1, openMs: 60_000, maxInFlight: 8 }, () => 0);
+    net.script('stripe', reply(503, {}));
+    await guard.send({ method: 'GET', url: 'https://stripe.test/v1/x', headers: {}, body: null }, 100);
+    net.script('square', squarePayment('APPROVED'));
+    const orchestrator = new Orchestrator({ ...deps, transport: guard });
+    expect(unwrap(await orchestrator.authorize(command())).provider).toBe('square');
+    expect(net.sent('stripe')).toHaveLength(1); // only the request that opened the circuit
   });
 
   it('fails over after retries are exhausted on connection refused', async () => {

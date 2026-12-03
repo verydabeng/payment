@@ -22,7 +22,16 @@ export interface GatewayDeps {
   readonly logger: Logger;
   /** Public origin providers call (Square signs the exact URL). Defaults to the request origin. */
   readonly publicOrigin: string | null;
+  /**
+   * Requests this gateway instance (one per isolate) serves at once. Past it, new requests get 429
+   * with Retry-After instead of queueing until the isolate runs out of memory: shedding load early
+   * keeps latency bounded for the requests already admitted.
+   */
+  readonly maxInFlight: number;
 }
+
+/** Per isolate. Requests mostly await a Durable Object, so this bounds memory, not CPU. */
+export const DEFAULT_MAX_IN_FLIGHT = 512;
 
 const AMOUNT = z
   .string()
@@ -195,10 +204,22 @@ export function createGateway(d: GatewayDeps): (req: Request) => Promise<Respons
     return json(200, { received: true, result: applied.value });
   }
 
+  const admission = { inFlight: 0 };
+  const overloaded = (): Response =>
+    new Response(
+      JSON.stringify({ error: { type: 'overloaded', message: 'gateway is at capacity; retry shortly' } }),
+      { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '1' } },
+    );
+
   return async (req) => {
     const path = new URL(req.url).pathname.split('/').filter(Boolean);
+    if (path[0] === 'health') return json(200, { ok: true });
+    if (admission.inFlight >= d.maxInFlight) {
+      d.logger.log('warn', 'load shed', { inFlight: admission.inFlight });
+      return overloaded();
+    }
+    admission.inFlight += 1;
     try {
-      if (path[0] === 'health') return json(200, { ok: true });
       if (path[0] === 'webhooks' && path.length === 3 && req.method === 'POST') {
         return await webhook(req, path[1] ?? '', path[2] ?? '');
       }
@@ -211,6 +232,8 @@ export function createGateway(d: GatewayDeps): (req: Request) => Promise<Respons
     } catch (e) {
       d.logger.log('error', 'unhandled', { error: e instanceof Error ? e.message : 'unknown' });
       return fail(apiError(500, 'internal', 'internal error'));
+    } finally {
+      admission.inFlight -= 1;
     }
   };
 }

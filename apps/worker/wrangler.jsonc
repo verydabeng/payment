@@ -19,6 +19,8 @@
     "CHECKOUT_BASE_URL": "",
     "SQUARE_BASE_URL": "https://connect.squareupsandbox.com",
     "PUBLIC_ORIGIN": "",
+    // Calls in flight per provider host per isolate (bulkhead); match the provider rate limit.
+    "PROVIDER_MAX_IN_FLIGHT": "64",
   },
   // Secrets (wrangler secret put / .dev.vars): API_KEY_PEPPER, BOOTSTRAP_API_KEYS, and per provider
   // <ID>_<SNAKE_CASE_NAME> for each name in connector.config, plus <ID>_WEBHOOK_SECRETS (comma-separated).

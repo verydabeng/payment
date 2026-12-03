@@ -1,5 +1,11 @@
 export type * from './types.ts';
 export { FetchTransport, type HttpTransport, type TransportResult } from './transport.ts';
+export {
+  DEFAULT_GUARD,
+  GuardedTransport,
+  type CallObservation,
+  type GuardPolicy,
+} from './guarded-transport.ts';
 export { parseJson, header } from './parse.ts';
 export { runFlow } from './execute.ts';
 export { MINUTE_MS, HOUR_MS, DAY_MS } from './durations.ts';

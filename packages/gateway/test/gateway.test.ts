@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAX_BODY_BYTES } from '../src/body.ts';
+import type { PaymentService } from '../src/ports.ts';
 import { instant, parseProviderId, parseTenantId, SecretValue, type Instant } from '@payment/core';
 import { createLogger, hmacSha256Hex } from '@payment/connector-kit';
 import { CONNECTORS, StripeSimulator } from '@payment/connectors';
@@ -19,7 +20,7 @@ const whsec = new SecretValue('whsec_e2e');
 let n = 0;
 const uuid = (): string => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 
-async function world() {
+async function world(wrap: (p: PaymentService) => PaymentService = (p) => p) {
   const t1 = await issueApiKey(pepper, must(parseTenantId('tenant_a')), 'test', ['payments']);
   const t2 = await issueApiKey(pepper, must(parseTenantId('tenant_b')), 'test', ['payments']);
   const logs: string[] = [];
@@ -42,7 +43,7 @@ async function world() {
     ),
   );
   const handle = createGateway({
-    payments: orchestrator,
+    payments: wrap(orchestrator),
     tenants: staticTenants({
       pepper,
       apiKeys: [t1.record, t2.record],
@@ -52,6 +53,7 @@ async function world() {
     now: () => NOW,
     logger: createLogger((l) => logs.push(l)),
     publicOrigin: null,
+    maxInFlight: 4,
   });
   const call = async (
     method: string,
@@ -187,6 +189,34 @@ describe('gateway end to end (Stripe simulator)', () => {
     const tokens = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`p${String(i)}`, 'tok']));
     expect((await w.call('POST', '/v1/payments', { ...create, payment_tokens: tokens })).status).toBe(400);
     expect((await w.call('POST', '/v1/payments', { ...create, amount: '1'.repeat(25) })).status).toBe(400);
+  });
+
+  it('sheds load past maxInFlight with 429 + Retry-After; health stays up; capacity returns', async () => {
+    const gate = { open: (): void => undefined };
+    const opened = new Promise<void>((r) => {
+      gate.open = r;
+    });
+    const slow = await world((p) => ({
+      ...p,
+      get: async (id) => {
+        await opened;
+        return p.get(id);
+      },
+    }));
+    const read = () =>
+      slow.handle(
+        new Request('https://pay.test/v1/payments/pay_00000000000000000000000000', {
+          headers: { authorization: `Bearer ${slow.apiKey}` },
+        }),
+      );
+    const held = [read(), read(), read(), read()];
+    const shed = await read();
+    expect(shed.status).toBe(429);
+    expect(shed.headers.get('retry-after')).toBe('1');
+    expect((await slow.handle(new Request('https://pay.test/health'))).status).toBe(200);
+    gate.open();
+    await Promise.all(held);
+    expect((await read()).status).not.toBe(429);
   });
 
   it('verifies and applies a signed Stripe webhook; rejects a bad signature', async () => {

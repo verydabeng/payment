@@ -54,6 +54,14 @@ Targets until real numbers replace them: **1,000 TPS sustained per deployment, p
   anyway, so a late or lost webhook costs latency, never correctness. The Durable Object re-checks the
   ref against its own record (no trust in the index). Revisit only if webhook-driven latency matters
   (e.g. 3DS completion UX): then route by a ref → id map in a Durable Object.
+- **Fail fast under overload.** Provider calls pass a per-host circuit breaker (5 consecutive failures
+  open it for 30 s, then one probe) and a concurrency cap (`PROVIDER_MAX_IN_FLIGHT`, default 64). A
+  refused call answers `not_sent`, which is true, so it fails over or is left to the alarm. The
+  gateway admits at most 512 requests per isolate and answers 429 + `Retry-After` beyond that. Both
+  are per isolate (no shared state to coordinate); one `provider call` log line per call is the
+  latency and error-rate metric.
+- **Not built: sharded counters.** Nothing counts globally yet; when something must (per-tenant
+  spend, rate limits), shard the key rather than funnel every request through one Durable Object.
 - **No unbounded work per request**: mutable module state, unpaged listings, non-expiring KV writes,
   unbounded input schemas, unbounded body reads and serial awaits in loops are all lint errors.
 - **Budgets that fail the build**: storage round trips and provider calls per operation (exact), CPU
@@ -62,16 +70,19 @@ Targets until real numbers replace them: **1,000 TPS sustained per deployment, p
 
 ## Enforcement
 
-| Guarantee                                                       | Enforced by                                                                                                              |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Every state-changing flow survives a crash at any step          | `packages/orchestrator/test/crash.test.ts` (exhaustive over k)                                                           |
-| A new state-changing method can't skip crash coverage           | same test: public methods must be listed in a scenario                                                                   |
-| No lost update under any interleaving                           | `recovery.test.ts` (fast-check scheduler) + no `put` in port                                                             |
-| Storage round trips and provider calls per operation don't grow | `packages/orchestrator/test/io-budget.test.ts`                                                                           |
-| One deadline, one quick retry                                   | types (`runFlow` timeout required, `maxAttempts: 1 \| 2`)                                                                |
-| Crash/restart, capture, refund, liveness                        | `models/Recovery.tla` (TLC in CI)                                                                                        |
-| No unbounded work per request (state, storage, input, loops)    | lint: `payment/no-module-state`, `payment/bounded-storage`, `payment/bounded-input`, `no-await-in-loop`, `readBody` only |
-| CPU, bundle size and dependencies don't grow by accident        | `cpu-budget.test.ts`, `tools/scripts/check-bundle.sh`, `tools/repo-checks/test/dependencies.test.ts`                     |
+| Guarantee                                                         | Enforced by                                                                                                              |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Every state-changing flow survives a crash at any step            | `packages/orchestrator/test/crash.test.ts` (exhaustive over k)                                                           |
+| A new state-changing method can't skip crash coverage             | same test: public methods must be listed in a scenario                                                                   |
+| No lost update under any interleaving                             | `recovery.test.ts` (fast-check scheduler) + no `put` in port                                                             |
+| Storage round trips and provider calls per operation don't grow   | `packages/orchestrator/test/io-budget.test.ts`                                                                           |
+| One deadline, one quick retry                                     | types (`runFlow` timeout required, `maxAttempts: 1 \| 2`)                                                                |
+| Crash/restart, capture, refund, liveness                          | `models/Recovery.tla` (TLC in CI)                                                                                        |
+| No unbounded work per request (state, storage, input, loops)      | lint: `payment/no-module-state`, `payment/bounded-storage`, `payment/bounded-input`, `no-await-in-loop`, `readBody` only |
+| Any mix of network faults and crashes converges to provider truth | `chaos.test.ts` (fast-check, faults during recovery too; pinned counterexamples)                                         |
+| Breaker, bulkhead and load shedding                               | `guarded-transport.test.ts`, `runtime.test.ts`, `gateway.test.ts`                                                        |
+| Load targets (1,000 TPS, p99 < 50 ms)                             | `tools/load/payments.k6.js` thresholds; `load` workflow (manual until staging exists)                                    |
+| CPU, bundle size and dependencies don't grow by accident          | `cpu-budget.test.ts`, `tools/scripts/check-bundle.sh`, `tools/repo-checks/test/dependencies.test.ts`                     |
 
 The crash test was checked against three re-introduced bugs (no resume of operations; no ambiguity on
 recovered attempts; "not executed" on a resumed send trusted) and fails on each.
