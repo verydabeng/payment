@@ -11,7 +11,10 @@ import { plugin as payment } from './tools/eslint-plugin-payment/src/index.ts';
 const PROVIDER_IDS = ['stripe', 'checkout', 'square'];
 
 const config: TSESLint.FlatConfig.ConfigArray = [
-  { ignores: ['**/node_modules/**', '**/dist/**', 'coverage/**', 'tools/lint-fixtures/**'] },
+  // .wrangler/ is wrangler dev's build output: present while the dev server runs.
+  {
+    ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', 'coverage/**', 'tools/lint-fixtures/**'],
+  },
   // No inline `eslint-disable`: exceptions live here, reviewed, never sprinkled in code.
   { linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'off' } },
   js.configs.recommended,
