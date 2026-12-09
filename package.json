@@ -1,6 +1,7 @@
 {
   "name": "payment",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.32.1",
   "engines": {

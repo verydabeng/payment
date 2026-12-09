@@ -70,3 +70,7 @@ Proven properties:
 | `tools/eslint-plugin-payment`, `tools/lint-fixtures` | Repo-specific lint rules and the fixtures proving they fire                                                                                                                                                                                                                                                                                                                                                                    |
 | `tools/scripts`, `tools/repo-checks`, `tools/load`   | Model check and bundle budget scripts · dependency allowlist test · k6 load test                                                                                                                                                                                                                                                                                                                                               |
 | `models/`                                            | TLA+ models checked by TLC, each with a buggy config that must fail                                                                                                                                                                                                                                                                                                                                                            |
+
+## License
+
+[MIT](LICENSE)
