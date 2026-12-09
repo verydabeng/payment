@@ -18,4 +18,5 @@ Design decisions live in `docs/adr/`, not here. The brain holds working knowledg
 
 - [[plans/roadmap]]: current milestone order
 - [[plans/backlog]]: missing features by area and tier (Now / Next / Later)
+- [[plans/showcase]]: public keyless demo on Cloudflare (simulated providers); the current track
 - [[plans/hardening]]: recoverability gaps (verified) + throughput plan, each with its enforcer; do Batch 0 first
