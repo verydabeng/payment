@@ -14,7 +14,9 @@ The pitch is behaviour under failure: a visitor breaks things and watches the or
 5. ✅ Event timeline per payment: every request, provider call, status change, webhook and recovery step.
 6. ✅ Sandbox per visitor: anonymous tenant + API key per browser session, 24 h TTL, rate limits, optional Turnstile.
 7. ✅ Frontend (`apps/web`) as static assets in the same Worker: 8 scenarios, a manual console, "how it's built".
-8. Deploy on a verydabeng.com subdomain. **Needs the user's go-ahead.**
+8. ✅ Deployed 2026-12-09 to https://payments.verydabeng.com (custom domain, Worker `payment-gateway`).
+   KV `INDEX` created; `API_KEY_PEPPER` is a random secret (rotating it invalidates live sandboxes, nothing else).
+   Not done: Turnstile (empty site key = off), Workers Paid plan (free KV writes cap at 1,000/day).
 
 ## Constraints
 
