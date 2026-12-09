@@ -3,6 +3,9 @@
   "name": "payment-gateway",
   "main": "src/worker.ts",
   "compatibility_date": "2026-11-01",
+  // The demo page (apps/web), built before dev/deploy and served before the Worker runs.
+  "build": { "command": "pnpm --dir ../.. run build:web" },
+  "assets": { "directory": "../web/dist" },
   "observability": { "enabled": true },
   "durable_objects": {
     "bindings": [

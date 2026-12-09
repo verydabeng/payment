@@ -10,14 +10,15 @@
     "verify": "pnpm run format:check && pnpm run typecheck && pnpm run lint && pnpm run test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc -b && tsc -p apps/worker",
+    "typecheck": "tsc -b && tsc -p apps/worker && tsc -p apps/web",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "prepare": "git config core.hooksPath .githooks",
     "verify:model": "tools/scripts/verify-model.sh",
     "check:bundle": "tools/scripts/check-bundle.sh",
     "keys:issue": "node tools/scripts/issue-api-key.ts",
-    "dev": "pnpm --filter @payment/worker dev"
+    "dev": "pnpm --filter @payment/worker dev",
+    "build:web": "node tools/scripts/build-web.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -30,6 +31,7 @@
     "@payment/security": "workspace:*",
     "@types/node": "^26.6.11",
     "@typescript-eslint/utils": "^8.74.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "fast-check": "^4.11.0",
     "jiti": "^2.7.0",

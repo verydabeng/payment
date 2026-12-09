@@ -135,6 +135,18 @@ const config: TSESLint.FlatConfig.ConfigArray = [
     rules: { 'no-restricted-properties': 'off' },
   },
   {
+    // The demo page runs in the browser and only talks to our own gateway: `fetch` there is not provider
+    // IO (HttpTransport is server-side), and it narrates which provider served a payment, which is display,
+    // not routing. Module state is the page's own state (one user per page, unlike a Worker isolate).
+    // It holds no payment logic; every rule about money and parsing still applies.
+    files: ['apps/web/src/**/*.ts'],
+    rules: {
+      'no-restricted-globals': 'off',
+      'payment/no-provider-branching': 'off',
+      'payment/no-module-state': 'off',
+    },
+  },
+  {
     // Untrusted input enters here: every schema bounds its size (see AGENTS.md rule table).
     files: ['packages/gateway/src/**/*.ts', 'tools/lint-fixtures/gateway/**/*.ts'],
     rules: {

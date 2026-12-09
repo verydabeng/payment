@@ -9,12 +9,11 @@ The pitch is behaviour under failure: a visitor breaks things and watches the or
 1. ✅ Merge `hardening` into `main`.
 2. ✅ Checkout.com and Square simulators beside the Stripe one, with the same fault tokens
    (`*sim_unreachable`, `*sim_timeout_after_processing`), routed by `*.sim` base URLs.
-3. Simulators send signed webhooks to `/webhooks/:tenant/:provider` (late, duplicate, out of order).
-4. Simulator state in a Durable Object. Today each isolate holds its own in-memory simulator, so a payment
-   whose DO moves isolate (eviction, recovery) asks a simulator that has never seen it.
-5. Event timeline per payment (backlog "Now"): every provider call, webhook and status change.
-6. Sandbox per visitor: anonymous tenant + API key per browser session, TTL, rate limit, Turnstile.
-7. Frontend as static assets in the same Worker: scenario runner, demo checkout, "how it's built".
+3. ✅ Simulators send signed webhooks to `/webhooks/:tenant/:provider` (late, duplicate, out of order).
+4. ✅ Simulator state in a Durable Object per tenant and provider: request log replayed on start.
+5. ✅ Event timeline per payment: every request, provider call, status change, webhook and recovery step.
+6. ✅ Sandbox per visitor: anonymous tenant + API key per browser session, 24 h TTL, rate limits, optional Turnstile.
+7. ✅ Frontend (`apps/web`) as static assets in the same Worker: 8 scenarios, a manual console, "how it's built".
 8. Deploy on a verydabeng.com subdomain. **Needs the user's go-ahead.**
 
 ## Constraints
@@ -23,3 +22,20 @@ The pitch is behaviour under failure: a visitor breaks things and watches the or
 - Workers Free allows 1,000 KV writes/day; each payment writes the index and the watch list. Paid ($5/mo)
   before sharing the link widely.
 - Simulators are the only providers enabled in the deployed config.
+
+## Non-obvious facts (found while building)
+
+- **Simulated refs must be globally unique.** The webhook index is `ref:<provider>:<ref>` across all tenants,
+  so each simulator instance namespaces its ids (`pi_sim_<tenant>_1`). Real providers guarantee this.
+- **Breakers are per tenant for simulated hosts** (`TenantGuardedTransport`): one visitor's "Stripe down"
+  must not trip every visitor's Stripe. Real hosts share one breaker per isolate, as before.
+- **Webhook secrets for simulators are derived** (`HMAC(pepper, sim-webhook:<tenant>:<provider>)`) and only
+  accepted for providers whose base URL is `*.sim`.
+- **Simulated webhooks are delivered in-process** (the simulator DO calls the gateway handler), so the full
+  signature check runs without a Worker fetching itself. Origin: `PUBLIC_ORIGIN`, else a fixed internal one.
+- **Duplicate webhooks show as "ignored", not "duplicate"**: the orchestrator only remembers applied event ids,
+  and a replayed snapshot is simply not newer. Harmless; the timeline wording says so.
+- **The browser app has a scoped lint exception** (`eslint.config.ts`, `apps/web/src`): `fetch`, provider names
+  for display, page-level state. Browser code uses `zod/mini` (35 KB bundle instead of 470 KB).
+- **Not cleaned up yet:** payment DOs of expired demo tenants stay in storage (small; simulators and KV
+  records do expire).

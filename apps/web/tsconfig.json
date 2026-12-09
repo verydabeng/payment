@@ -1,0 +1,6 @@
+{
+  // Browser code: DOM types instead of Node. Checked by `pnpm typecheck` (root script).
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": [], "lib": ["ES2023", "DOM", "DOM.Iterable"] },
+  "include": ["src/**/*.ts"]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@payment/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../../tools/scripts/build-web.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

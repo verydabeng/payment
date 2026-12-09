@@ -30,6 +30,8 @@ const LAYERS: Readonly<Record<string, readonly string[]>> = {
     '@payment/orchestrator',
     '@payment/security',
   ],
+  // The demo page runs in the browser: it talks to the gateway over HTTP and imports no package.
+  '@payment/web': [],
   '@payment/worker': [
     '@payment/core',
     '@payment/connector-kit',

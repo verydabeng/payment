@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Payment orchestrator: break it, watch it recover</title>
+    <meta
+      name="description"
+      content="A payment orchestration engine in front of simulated Stripe, Checkout.com and Square. Inject failures and watch it fail over, retry safely and never double-charge."
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="hero">
+      <p class="eyebrow">Payment orchestration · Cloudflare Workers · simulated providers</p>
+      <h1>Break the payment system.<br />Watch it refuse to charge twice.</h1>
+      <p class="lede">
+        One canonical payment API in front of Stripe, Checkout.com and Square. Here those three are
+        simulators, so you can make them fail on purpose: refuse connections, lose responses, send webhooks
+        late and out of order. Every payment shows its full timeline: each provider call, status change,
+        webhook and recovery step.
+      </p>
+      <ul class="facts">
+        <li>
+          <strong>No double charge</strong> after an ambiguous outcome, proven for every interleaving in a
+          TLA+ model
+        </li>
+        <li>
+          <strong>Crash-safe</strong> at every step: intent and alarm are written before any provider call
+        </li>
+        <li><strong>Monotonic</strong> state: duplicate or stale webhooks never move a payment backwards</li>
+      </ul>
+    </header>
+
+    <main class="lab">
+      <section class="panel" aria-labelledby="scenarios-h">
+        <h2 id="scenarios-h">Scenarios</h2>
+        <p class="hint">Each one opens a real payment in your own sandbox and injects one failure.</p>
+        <div id="scenarios" class="scenarios"></div>
+      </section>
+
+      <section class="panel live" aria-labelledby="scenario-title" aria-live="polite">
+        <div class="live-head">
+          <h2 id="scenario-title">Pick a scenario</h2>
+          <span id="watching" class="subtle"></span>
+        </div>
+        <p id="verdict" class="verdict muted"></p>
+        <div id="payment" class="payment"></div>
+        <h3>API calls</h3>
+        <ol id="steps" class="steps"></ol>
+        <h3>Timeline</h3>
+        <ol id="timeline" class="timeline"></ol>
+      </section>
+    </main>
+
+    <section class="panel console" aria-labelledby="console-h">
+      <h2 id="console-h">Build your own failure</h2>
+      <p class="hint">
+        Choose how each provider behaves, then authorize. Failover order is Stripe, Checkout.com, Square.
+      </p>
+      <div class="console-grid">
+        <label class="field"
+          ><span>Amount (USD)</span><input id="amount" value="25.00" inputmode="decimal"
+        /></label>
+        <label class="field">
+          <span>Capture</span>
+          <select id="capture-method">
+            <option value="manual">Manual</option>
+            <option value="automatic">Automatic</option>
+          </select>
+        </label>
+        <div id="cards" class="cards"></div>
+      </div>
+      <div class="actions">
+        <button id="authorize" type="button" class="primary" data-action="authorize">Authorize</button>
+        <label class="field inline"
+          ><span>Amount for capture / refund</span
+          ><input id="op-amount" placeholder="full" inputmode="decimal"
+        /></label>
+        <button id="capture" type="button" data-action="capture">Capture</button>
+        <button id="refund" type="button" data-action="refund">Refund</button>
+        <button id="void" type="button" data-action="void">Void</button>
+      </div>
+    </section>
+
+    <section class="how" aria-labelledby="how-h">
+      <h2 id="how-h">How it is built</h2>
+      <div class="how-grid">
+        <article>
+          <h3>One canonical model</h3>
+          <p>
+            Money in bigint minor units, ISO 20022 statuses, one outcome taxonomy. Connectors translate each
+            provider and declare capabilities; the core never branches on a provider.
+          </p>
+        </article>
+        <article>
+          <h3>A Durable Object per payment</h3>
+          <p>
+            Each payment has a single writer. The record and its wake-up alarm are committed in one write, so
+            a crash can never leave work unscheduled.
+          </p>
+        </article>
+        <article>
+          <h3>Ambiguity is sticky</h3>
+          <p>
+            A timeout might have charged the card. The payment stays on that provider and retries with the
+            same idempotency key, or waits for reconciliation. It never fails over.
+          </p>
+        </article>
+        <article>
+          <h3>Proven, not hoped</h3>
+          <p>
+            TLA+ models check no double charge and liveness under crashes. Crash-point and chaos tests cover
+            every flow. Repo rules (no float money, no casts, IO through one transport) are lint errors with
+            fixtures.
+          </p>
+        </article>
+        <article>
+          <h3>Simulators with real wire formats</h3>
+          <p>
+            The simulators speak each provider's request, error and webhook formats and signatures, so the
+            real connector code runs. Each sandbox has its own simulators and circuit breakers.
+          </p>
+        </article>
+        <article>
+          <h3>Webhooks as hints</h3>
+          <p>
+            Signed webhooks are verified, deduplicated and applied only if they move the payment forward.
+            Delta events, like a Checkout.com capture, trigger a full re-sync instead of a merge.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div id="turnstile" hidden></div>
+      <p>
+        <span id="sandbox" class="mono"></span>
+        <button id="new-sandbox" type="button" class="link">New sandbox</button>
+      </p>
+      <p class="subtle">
+        Simulated providers only: no real cards, no real money. Not affiliated with Stripe, Checkout.com or
+        Square.
+      </p>
+    </footer>
+  </body>
+</html>
