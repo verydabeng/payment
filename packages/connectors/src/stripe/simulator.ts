@@ -1,150 +1,160 @@
-import type { HttpRequest, HttpResponse, HttpTransport, TransportResult } from '@payment/connector-kit';
+import type { HttpRequest, HttpResponse } from '@payment/connector-kit';
+import { minor, ProviderSimulator, simReply, wire, type SimRequest } from '../simulator.ts';
+
+interface Intent {
+  readonly id: string;
+  readonly amount: bigint;
+  readonly currency: string;
+  status: string;
+  capturable: bigint;
+  received: bigint;
+}
+interface Refund {
+  readonly id: string;
+  readonly amount: bigint;
+  readonly currency: string;
+  readonly paymentIntent: string;
+}
 
 /**
- * A stateful, in-process fake of the Stripe API subset we use. For keyless end-to-end runs and demos;
- * never for production. Behaviour is driven by `payment_method`, mirroring Stripe's test PMs:
- *   pm_card_visa                             approve
+ * Fake of the Stripe API subset we use. Behaviour is driven by `payment_method`, mirroring Stripe's
+ * test PMs, plus the shared fault tokens (`../simulator.ts`):
+ *   pm_card_visa                             approve (any unknown PM approves too)
  *   pm_card_chargeDeclinedInsufficientFunds  402 decline
  *   pm_card_authenticationRequired           requires_action (3DS)
  *   pm_sim_timeout_after_processing          processes, then the response is lost (ambiguous)
  *   pm_sim_unreachable                       connection refused (provably not sent)
- * Idempotency-Key replays the first response, like Stripe; reusing a key with different params is a 400.
  */
-export class StripeSimulator implements HttpTransport {
-  readonly #intents = new Map<string, Record<string, string | number | null>>();
-  readonly #refunds = new Map<string, Record<string, string | number | null>>();
-  readonly #replies = new Map<string, { body: string; response: HttpResponse }>();
-  #seq = 0;
-
-  send(request: HttpRequest): Promise<TransportResult> {
-    return Promise.resolve(this.#handle(request));
-  }
+export class StripeSimulator extends ProviderSimulator {
+  readonly #intents = new Map<string, Intent>();
+  readonly #refunds = new Map<string, Refund>();
 
   /** Provider-side truth, so tests can prove we never charge, capture or refund more than we record. */
   ledger(): { intents: number; captured: bigint; refunded: bigint; statuses: string[] } {
-    const minor = (v: string | number | null | undefined): bigint => BigInt(Number(v ?? 0));
     const intents = [...this.#intents.values()];
     return {
       intents: intents.length,
-      captured: intents.reduce((sum, pi) => sum + minor(pi['amount_received']), 0n),
-      refunded: [...this.#refunds.values()].reduce((sum, r) => sum + minor(r['amount']), 0n),
-      statuses: intents.map((pi) => String(pi['status'])),
+      captured: intents.reduce((sum, pi) => sum + pi.received, 0n),
+      refunded: [...this.#refunds.values()].reduce((sum, r) => sum + r.amount, 0n),
+      statuses: intents.map((pi) => pi.status),
     };
   }
 
-  #handle(req: HttpRequest): TransportResult {
-    const path = new URL(req.url).pathname;
-    const params = new URLSearchParams(req.body ?? '');
-    const key = req.headers['idempotency-key'];
-    const replay = key === undefined ? undefined : this.#replies.get(`${path}:${key}`);
-    if (replay !== undefined) {
-      if (replay.body !== (req.body ?? '')) {
-        const message = 'Keys for idempotent requests can only be used with the same parameters';
-        return { kind: 'response', response: reply(400, { error: { type: 'idempotency_error', message } }) };
-      }
-      const headers = { ...replay.response.headers, 'idempotent-replayed': 'true' };
-      return { kind: 'response', response: { ...replay.response, headers } };
-    }
-    if (params.get('payment_method') === 'pm_sim_unreachable')
-      return { kind: 'not_sent', message: 'simulated connection refused' };
-
-    const response = this.#route(req.method, path, params);
-    if (key !== undefined) this.#replies.set(`${path}:${key}`, { body: req.body ?? '', response });
-    if (params.get('payment_method') === 'pm_sim_timeout_after_processing') {
-      return { kind: 'no_response', message: 'simulated timeout after processing' };
-    }
-    return { kind: 'response', response };
+  protected describe(request: HttpRequest): SimRequest {
+    const params = new URLSearchParams(request.body ?? '');
+    return {
+      request,
+      path: new URL(request.url).pathname,
+      idempotencyKey: request.headers['idempotency-key'] ?? null,
+      token: params.get('payment_method'),
+    };
   }
 
-  #route(method: string, path: string, params: URLSearchParams): HttpResponse {
-    const parts = path.split('/').filter(Boolean); // v1, resource, id?, action?
-    const [, resource, id, action] = parts;
-    if (resource === 'payment_intents' && method === 'POST' && id === undefined) return this.#create(params);
+  protected keyConflict(): HttpResponse {
+    const message = 'Keys for idempotent requests can only be used with the same parameters';
+    return simReply(400, { error: { type: 'idempotency_error', message } });
+  }
+
+  protected route({ request, path, token }: SimRequest): HttpResponse {
+    const params = new URLSearchParams(request.body ?? '');
+    const [, resource, id, action] = path.split('/').filter(Boolean); // v1, resource, id?, action?
+    if (resource === 'payment_intents' && request.method === 'POST' && id === undefined)
+      return this.#create(params, token);
     if (resource === 'payment_intents' && id !== undefined) {
       const pi = this.#intents.get(id);
-      if (pi === undefined)
-        return reply(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
-      if (method === 'GET') return reply(200, pi);
-      if (action === 'capture' && pi['status'] === 'requires_capture') {
-        const amount = Number(params.get('amount_to_capture') ?? pi['amount']);
-        Object.assign(pi, { status: 'succeeded', amount_received: amount, amount_capturable: 0 });
-        return reply(200, pi);
+      if (pi === undefined) return missing();
+      if (request.method === 'GET') return simReply(200, view(pi));
+      if (action === 'capture' && pi.status === 'requires_capture') {
+        const amount = params.has('amount_to_capture') ? minor(params.get('amount_to_capture')) : pi.amount;
+        Object.assign(pi, { status: 'succeeded', received: amount, capturable: 0n });
+        return simReply(200, view(pi));
       }
-      if (action === 'cancel' && pi['status'] === 'requires_capture') {
-        Object.assign(pi, { status: 'canceled', amount_capturable: 0 });
-        return reply(200, pi);
+      if (action === 'cancel' && pi.status === 'requires_capture') {
+        Object.assign(pi, { status: 'canceled', capturable: 0n });
+        return simReply(200, view(pi));
       }
-      return reply(400, {
+      return simReply(400, {
         error: { type: 'invalid_request_error', code: 'payment_intent_unexpected_state' },
       });
     }
-    if (resource === 'refunds' && method === 'POST') {
-      const piId = params.get('payment_intent') ?? '';
-      const pi = this.#intents.get(piId);
-      if (pi === undefined)
-        return reply(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
-      const refund = {
-        id: `re_sim_${String(++this.#seq)}`,
-        object: 'refund',
-        amount: Number(params.get('amount')),
-        currency: pi['currency'] ?? 'usd',
-        status: 'succeeded',
-        payment_intent: piId,
+    if (resource === 'refunds' && request.method === 'POST') {
+      const pi = this.#intents.get(params.get('payment_intent') ?? '');
+      if (pi === undefined) return missing();
+      const refund: Refund = {
+        id: this.nextId('re_sim_'),
+        amount: minor(params.get('amount')),
+        currency: pi.currency,
+        paymentIntent: pi.id,
       };
       this.#refunds.set(refund.id, refund);
-      return reply(200, refund);
+      return simReply(200, refundView(refund));
     }
     if (resource === 'refunds' && id !== undefined) {
       const r = this.#refunds.get(id);
-      return r === undefined ? reply(404, { error: { type: 'invalid_request_error' } }) : reply(200, r);
+      return r === undefined ? missing() : simReply(200, refundView(r));
     }
-    return reply(404, { error: { type: 'invalid_request_error', code: 'unknown_route' } });
+    return simReply(404, { error: { type: 'invalid_request_error', code: 'unknown_route' } });
   }
 
-  #create(params: URLSearchParams): HttpResponse {
-    const id = `pi_sim_${String(++this.#seq)}`;
-    const amount = Number(params.get('amount'));
-    const manual = params.get('capture_method') === 'manual';
-    const pm = params.get('payment_method');
-    const pi: Record<string, string | number | null> = {
-      id,
-      object: 'payment_intent',
+  #create(params: URLSearchParams, pm: string | null): HttpResponse {
+    const amount = minor(params.get('amount'));
+    const pi: Intent = {
+      id: this.nextId('pi_sim_'),
       amount,
       currency: params.get('currency') ?? 'usd',
-      amount_capturable: 0,
-      amount_received: 0,
       status: 'requires_payment_method',
+      capturable: 0n,
+      received: 0n,
     };
-    this.#intents.set(id, pi);
+    this.#intents.set(pi.id, pi);
     if (pm === 'pm_card_chargeDeclinedInsufficientFunds') {
-      return reply(402, {
+      return simReply(402, {
         error: {
           type: 'card_error',
           code: 'card_declined',
           decline_code: 'insufficient_funds',
-          payment_intent: pi,
+          payment_intent: view(pi),
         },
       });
     }
     if (pm === 'pm_card_authenticationRequired') {
-      pi['status'] = 'requires_action';
-      return reply(200, {
-        ...pi,
-        next_action: { type: 'redirect_to_url', redirect_to_url: { url: `https://sim.invalid/3ds/${id}` } },
+      pi.status = 'requires_action';
+      return simReply(200, {
+        ...view(pi),
+        next_action: {
+          type: 'redirect_to_url',
+          redirect_to_url: { url: `https://sim.invalid/3ds/${pi.id}` },
+        },
       });
     }
     Object.assign(
       pi,
-      manual
-        ? { status: 'requires_capture', amount_capturable: amount }
-        : { status: 'succeeded', amount_received: amount },
+      params.get('capture_method') === 'manual'
+        ? { status: 'requires_capture', capturable: amount }
+        : { status: 'succeeded', received: amount },
     );
-    return reply(200, pi);
+    return simReply(200, view(pi));
   }
 }
 
-const reply = (status: number, body: unknown): HttpResponse => ({
-  status,
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify(body),
+const missing = (): HttpResponse =>
+  simReply(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
+
+const view = (pi: Intent): Record<string, unknown> => ({
+  id: pi.id,
+  object: 'payment_intent',
+  amount: wire(pi.amount),
+  currency: pi.currency,
+  amount_capturable: wire(pi.capturable),
+  amount_received: wire(pi.received),
+  status: pi.status,
+});
+
+const refundView = (r: Refund): Record<string, unknown> => ({
+  id: r.id,
+  object: 'refund',
+  amount: wire(r.amount),
+  currency: r.currency,
+  status: 'succeeded',
+  payment_intent: r.paymentIntent,
 });

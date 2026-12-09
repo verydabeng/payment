@@ -19,7 +19,7 @@ import {
   type HttpTransport,
   type TransportResult,
 } from '@payment/connector-kit';
-import { CONNECTORS, StripeSimulator } from '@payment/connectors';
+import { CONNECTORS, createSimulators } from '@payment/connectors';
 import { contextFromEnv, envString } from './config.ts';
 import type { AccountResolver, Clock, Random } from '@payment/orchestrator';
 
@@ -42,11 +42,12 @@ function must<T>(r: { ok: true; value: T } | { ok: false; error: unknown }): T {
 /** Real network, except `*.sim` hosts, which go to in-process simulators (keyless demos). */
 export class RuntimeTransport implements HttpTransport {
   readonly #real = new FetchTransport();
-  readonly #stripeSim = new StripeSimulator();
+  readonly #sims = createSimulators();
 
   send(request: HttpRequest, timeoutMs: number): Promise<TransportResult> {
     const host = URL.canParse(request.url) ? new URL(request.url).hostname : '';
-    return host === 'api.stripe.sim' ? this.#stripeSim.send(request) : this.#real.send(request, timeoutMs);
+    const sim = this.#sims.get(host);
+    return sim === undefined ? this.#real.send(request, timeoutMs) : sim.send(request);
   }
 }
 

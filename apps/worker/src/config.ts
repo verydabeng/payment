@@ -29,14 +29,15 @@ export function contextFromEnv(env: object, c: Connector): ConnectorContext | nu
   if (baseUrl === null) return null;
   const secrets: Record<string, SecretValue> = {};
   const settings: Record<string, string> = {};
+  // Simulators need no real keys or account settings.
+  const simDefault = baseUrl.endsWith('.sim') ? 'sim' : null;
   for (const name of c.config.secrets) {
-    // The simulator needs no real key.
-    const v = envString(env, envName(c.id, name)) ?? (baseUrl.endsWith('.sim') ? 'sim' : null);
+    const v = envString(env, envName(c.id, name)) ?? simDefault;
     if (v === null) return null;
     secrets[name] = new SecretValue(v);
   }
   for (const name of c.config.settings) {
-    const v = envString(env, envName(c.id, name));
+    const v = envString(env, envName(c.id, name)) ?? simDefault;
     if (v === null) return null;
     settings[name] = v;
   }

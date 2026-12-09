@@ -11,17 +11,27 @@ pnpm install       # also installs git hooks (.githooks)
 pnpm verify        # format + typecheck + lint + tests: the one gate
 ```
 
-Run the gateway locally on the Workers runtime, keyless, against the built-in Stripe simulator:
+Run the gateway locally on the Workers runtime, keyless, against the built-in Stripe, Checkout.com and Square simulators (routed in that order):
 
 ```bash
 pnpm keys:issue tenant_dev test > /tmp/keys   # prints a pepper + hashed key record + your API key (once)
 grep -E '^(API_KEY_PEPPER|BOOTSTRAP_API_KEYS)=' /tmp/keys > apps/worker/.dev.vars
 pnpm dev                                       # wrangler dev on http://localhost:8787
 curl -X POST localhost:8787/v1/payments -H "authorization: Bearer pk_test_…" -H 'idempotency-key: order-1' \
-  -d '{"amount":"25.00","currency":"USD","capture_method":"manual","reference":"order-1","payment_tokens":{"stripe":"pm_card_visa"}}'
+  -d '{"amount":"25.00","currency":"USD","capture_method":"manual","reference":"order-1","payment_tokens":{"stripe":"pm_card_visa","checkout":"tok_sim_approve","square":"cnon:card-nonce-ok"}}'
 ```
 
-Simulator tokens: `pm_card_visa`, `pm_card_chargeDeclinedInsufficientFunds`, `pm_card_authenticationRequired`, `pm_sim_timeout_after_processing`, `pm_sim_unreachable`. For a real sandbox, set `STRIPE_BASE_URL` to `https://api.stripe.com` and add `STRIPE_SECRET_KEY` (see `.env.example`).
+Simulator tokens (source: `packages/connectors/src/*/simulator.ts`):
+
+| Behaviour                              | Stripe                                    | Checkout.com                       | Square                                  |
+| -------------------------------------- | ----------------------------------------- | ---------------------------------- | --------------------------------------- |
+| approve                                | `pm_card_visa`                            | `tok_sim_approve`                  | `cnon:card-nonce-ok`                    |
+| decline (insufficient funds)           | `pm_card_chargeDeclinedInsufficientFunds` | `tok_sim_decline`                  | `cnon:card-nonce-declined`              |
+| customer action (3DS / SCA)            | `pm_card_authenticationRequired`          | `tok_sim_3ds`                      | `cnon:card-nonce-requires-verification` |
+| processed, response lost (ambiguous)   | `pm_sim_timeout_after_processing`         | `tok_sim_timeout_after_processing` | `cnon:sim_timeout_after_processing`     |
+| connection refused (safe to fail over) | `pm_sim_unreachable`                      | `tok_sim_unreachable`              | `cnon:sim_unreachable`                  |
+
+To use a real sandbox instead, point `<ID>_BASE_URL` in `apps/worker/wrangler.jsonc` at the provider and add its secrets (see `.env.example`).
 
 ## Architecture
 

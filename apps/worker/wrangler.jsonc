@@ -12,12 +12,12 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
     // Tenant provider preference order (failover order).
-    "ROUTING": "stripe",
-    // `api.stripe.sim` routes to the in-process Stripe simulator: keyless end-to-end runs.
-    // Set to https://api.stripe.com and add STRIPE_SECRET_KEY to use the real sandbox.
+    "ROUTING": "stripe,checkout,square",
+    // `*.sim` hosts route to in-process simulators (packages/connectors/src/simulators.ts): keyless,
+    // no real money. To use a real sandbox, set e.g. https://api.stripe.com and add its secrets.
     "STRIPE_BASE_URL": "https://api.stripe.sim",
-    "CHECKOUT_BASE_URL": "",
-    "SQUARE_BASE_URL": "https://connect.squareupsandbox.com",
+    "CHECKOUT_BASE_URL": "https://api.checkout.sim",
+    "SQUARE_BASE_URL": "https://connect.square.sim",
     "PUBLIC_ORIGIN": "",
     // Calls in flight per provider host per isolate (bulkhead); match the provider rate limit.
     "PROVIDER_MAX_IN_FLIGHT": "64",
