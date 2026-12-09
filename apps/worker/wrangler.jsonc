@@ -40,7 +40,7 @@
     "SQUARE_BASE_URL": "https://connect.square.sim",
     "PUBLIC_ORIGIN": "https://payments.verydabeng.com",
     // Turnstile on demo sandbox creation: set the site key here and TURNSTILE_SECRET as a secret.
-    "TURNSTILE_SITE_KEY": "",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGnvg8_gI3YbvYGT",
     // Calls in flight per provider host per isolate (bulkhead); match the provider rate limit.
     "PROVIDER_MAX_IN_FLIGHT": "64",
   },

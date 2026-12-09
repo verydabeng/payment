@@ -103,7 +103,11 @@ const watched: Fetcher = async (path, init) => {
 /** The sandbox lives in sessionStorage, one key per field (no JSON to parse back). */
 const STORED = { key: 'demo.api_key', tenant: 'demo.tenant', expires: 'demo.expires_at' } as const;
 
+/** True while the visitor still has to pass the human check; actions wait for it. */
+let checking = false;
+
 async function turnstileToken(siteKey: string): Promise<string> {
+  checking = true;
   // Not `#turnstile`: an element id becomes a `window` property and would shadow the real API.
   const box = byId('human-check', HTMLDivElement);
   box.hidden = false;
@@ -125,6 +129,7 @@ async function turnstileToken(siteKey: string): Promise<string> {
     window.turnstile?.render(byId('human-check-widget', HTMLDivElement), {
       sitekey: siteKey,
       callback: (t) => {
+        checking = false;
         box.hidden = true;
         resolve(t);
       },
@@ -244,7 +249,7 @@ function begin(title: string, expect: string | null): void {
   byId('steps', HTMLOListElement).replaceChildren();
   byId('steps-count', HTMLElement).textContent = '';
   byId('requests', HTMLDetailsElement).hidden = true;
-  setVerdict('Running…', 'muted');
+  setVerdict(checking ? 'Waiting for the human check on the left, then this runs…' : 'Running…', 'muted');
   renderPayment(null);
   renderTimeline([]);
   // One column on small screens: bring the result into view.
