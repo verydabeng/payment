@@ -12,7 +12,7 @@ import { parseJson, type Logger } from '@payment/connector-kit';
 import { connectorById } from '@payment/connectors';
 import { readBody, MAX_BODY_BYTES } from './body.ts';
 import { apiError, fromOrchestrator, type ApiError } from './errors.ts';
-import type { PaymentService, TenantDirectory } from './ports.ts';
+import type { PaymentService, TenantDirectory, TimelineEntry } from './ports.ts';
 import { paymentView } from './view.ts';
 
 export interface GatewayDeps {
@@ -28,6 +28,8 @@ export interface GatewayDeps {
    * keeps latency bounded for the requests already admitted.
    */
   readonly maxInFlight: number;
+  /** A payment's timeline (`GET /v1/payments/:id/timeline`), after the tenant owns it. */
+  readonly timeline: (id: PaymentId) => Promise<readonly TimelineEntry[]>;
 }
 
 /** Per isolate. Requests mostly await a Durable Object, so this bounds memory, not CPU. */
@@ -143,6 +145,8 @@ export function createGateway(d: GatewayDeps): (req: Request) => Promise<Respons
     const p = await owned(tenant, rawId);
     if (isError(p)) return fail(p);
     if (req.method === 'GET' && action === undefined) return json(200, paymentView(p));
+    if (req.method === 'GET' && action === 'timeline')
+      return json(200, { object: 'list', data: await d.timeline(p.id) });
     if (req.method !== 'POST') return fail(apiError(405, 'method_not_allowed', 'method not allowed'));
 
     const key = idempotencyKey(req);

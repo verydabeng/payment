@@ -36,3 +36,12 @@ export interface TenantDirectory {
   /** All currently-valid webhook signing secrets for a tenant's provider endpoint (rotation = several). */
   webhookSecrets(tenant: TenantId, provider: ProviderId): Promise<readonly SecretValue[]>;
 }
+
+/** One step in a payment's story, for people watching it (demo UI, support). Never secret values. */
+export interface TimelineEntry {
+  /** Epoch ms. */
+  readonly at: number;
+  readonly kind: 'request' | 'provider' | 'status' | 'refund' | 'webhook' | 'recovery' | 'review';
+  readonly text: string;
+  readonly detail: Readonly<Record<string, string | number | boolean | null>>;
+}

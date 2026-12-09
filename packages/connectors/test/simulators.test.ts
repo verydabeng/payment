@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { money, parseCurrency, SecretValue } from '@payment/core';
+import { instant, money, parseCurrency, SecretValue } from '@payment/core';
 import { sampleAuthorizeInput, runTestFlow } from '@payment/connector-kit/testing';
 import type { AuthorizeInput, ConnectorContext } from '@payment/connector-kit';
 import {
   CheckoutSimulator,
   connectorById,
-  createSimulators,
+  SIMULATOR_HOSTS,
+  simulatorFor,
   SquareSimulator,
   StripeSimulator,
   type ProviderSimulator,
@@ -26,6 +27,8 @@ interface Case {
   readonly ctx: ConnectorContext;
   readonly make: () => ProviderSimulator & { ledger(): { captured: bigint; refunded: bigint } };
   readonly tokens: { approve: string; decline: string; action: string; timeout: string; unreachable: string };
+  /** Token prefix for the shared fault profiles (`<prefix>sim_capture_timeout`, …). */
+  readonly prefix: string;
   /** Square captures in full only. */
   readonly partialCapture: boolean;
   /** Stripe closes a partially captured intent (`succeeded`, remainder released); Checkout.com keeps it open. */
@@ -41,6 +44,7 @@ const CASES: readonly Case[] = [
     id: 'stripe',
     ctx: { baseUrl: 'https://api.stripe.sim', secrets: { secretKey: sim }, settings: {} },
     make: () => new StripeSimulator(),
+    prefix: 'pm_',
     tokens: {
       approve: 'pm_card_visa',
       decline: 'pm_card_chargeDeclinedInsufficientFunds',
@@ -61,6 +65,7 @@ const CASES: readonly Case[] = [
       settings: { processingChannelId: 'pc_sim' },
     },
     make: () => new CheckoutSimulator(),
+    prefix: 'tok_',
     tokens: {
       approve: 'tok_sim_approve',
       decline: 'tok_sim_decline',
@@ -81,6 +86,7 @@ const CASES: readonly Case[] = [
       settings: { locationId: 'L_sim' },
     },
     make: () => new SquareSimulator(),
+    prefix: 'cnon:',
     tokens: {
       approve: 'cnon:card-nonce-ok',
       decline: 'cnon:card-nonce-declined',
@@ -190,9 +196,129 @@ describe.each(CASES)('$id simulator through its connector', (c) => {
   });
 });
 
-describe('createSimulators', () => {
+describe.each(CASES)('$id simulator webhooks and fault profiles', (c) => {
+  const connector = connectorById(c.id);
+  if (connector === null) throw new Error(`${c.id} not registered`);
+  const { flows, webhooks } = connector;
+  const NOW = 1_764_547_200_000;
+  const url = `https://pay.test/webhooks/tenant_a/${c.id}`;
+  const secret = 'whsec_sim';
+
+  it('every webhook it emits verifies through the real connector and names the payment', async () => {
+    const t = c.make();
+    const auth = await runTestFlow(flows.authorize, sampleAuthorizeInput(c.tokens.approve), c.ctx, t);
+    if (auth.kind !== 'success') throw new Error(auth.kind);
+    const ref = auth.value.providerRef;
+    await runTestFlow(
+      flows.capture,
+      { idempotencyKey: 'c1', providerRef: ref, amount: usd(1050n) },
+      c.ctx,
+      t,
+    );
+    await runTestFlow(flows.refund, { idempotencyKey: 'r1', providerRef: ref, amount: usd(50n) }, c.ctx, t);
+    const events = t.drainEvents();
+    expect(events.length).toBeGreaterThanOrEqual(3);
+    expect(t.drainEvents()).toEqual([]);
+    for (const e of events) {
+      const headers = await t.signWebhook(secret, url, e.body, NOW);
+      const verified = await webhooks.verify(
+        { headers, rawBody: e.body, url },
+        [new SecretValue(secret)],
+        must(instant(NOW)),
+      );
+      expect(verified.ok, e.body).toBe(true);
+      if (!verified.ok) continue;
+      expect(verified.value.providerEventId).toBe(e.id);
+      const named =
+        verified.value.payment?.providerRef ??
+        verified.value.refund?.providerPaymentRef ??
+        verified.value.resyncRef;
+      expect(named).toBe(ref);
+      expect(e.chaotic).toBe(false);
+    }
+  });
+
+  it('a wrong secret fails verification', async () => {
+    const t = c.make();
+    await runTestFlow(flows.authorize, sampleAuthorizeInput(c.tokens.approve), c.ctx, t);
+    const [e] = t.drainEvents();
+    if (e === undefined) throw new Error('no event');
+    const headers = await t.signWebhook('wrong', url, e.body, NOW);
+    const verified = await webhooks.verify(
+      { headers, rawBody: e.body, url },
+      [new SecretValue(secret)],
+      must(instant(NOW)),
+    );
+    expect(verified).toMatchObject({ ok: false, error: { kind: 'bad_signature' } });
+  });
+
+  it('chaotic profile marks every webhook of that payment', async () => {
+    const t = c.make();
+    await runTestFlow(flows.authorize, sampleAuthorizeInput(`${c.prefix}sim_chaotic_webhooks`), c.ctx, t);
+    const events = t.drainEvents();
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.every((e) => e.chaotic)).toBe(true);
+  });
+
+  it('capture-timeout profile: the first capture is processed but its response is lost; the same-key retry sees it', async () => {
+    const t = c.make();
+    const auth = await runTestFlow(
+      flows.authorize,
+      sampleAuthorizeInput(`${c.prefix}sim_capture_timeout`),
+      c.ctx,
+      t,
+    );
+    if (auth.kind !== 'success') throw new Error(auth.kind);
+    const cmd = { idempotencyKey: 'c1', providerRef: auth.value.providerRef, amount: usd(1050n) };
+    expect((await runTestFlow(flows.capture, cmd, c.ctx, t)).kind).toBe('ambiguous');
+    expect(t.ledger().captured).toBe(1050n);
+    expect((await runTestFlow(flows.capture, cmd, c.ctx, t)).kind).toBe(c.async ? 'pending' : 'success');
+    expect(t.ledger().captured).toBe(1050n);
+  });
+
+  it('is deterministic: replaying the same requests at the same times rebuilds the same state', async () => {
+    const log: { req: Parameters<ProviderSimulator['handle']>[0]; at: number }[] = [];
+    const recording = c.make();
+    const tap = {
+      send: (req: Parameters<ProviderSimulator['handle']>[0]) => {
+        const at = NOW + log.length * 1000;
+        log.push({ req, at });
+        return Promise.resolve(recording.handle(req, at));
+      },
+    };
+    const auth = await runTestFlow(flows.authorize, sampleAuthorizeInput(c.tokens.approve), c.ctx, tap);
+    if (auth.kind !== 'success') throw new Error(auth.kind);
+    await runTestFlow(
+      flows.capture,
+      { idempotencyKey: 'c1', providerRef: auth.value.providerRef, amount: usd(1050n) },
+      c.ctx,
+      tap,
+    );
+    const replayed = c.make();
+    for (const { req, at } of log) replayed.handle(req, at);
+    expect(replayed.ledger()).toEqual(recording.ledger());
+    expect(replayed.drainEvents()).toEqual(recording.drainEvents());
+  });
+});
+
+describe('simulatorFor', () => {
   it('has a simulator for every connector, at the host its demo base URL names', () => {
-    const hosts = [...createSimulators().keys()].sort();
-    expect(hosts).toEqual(CASES.map((c) => new URL(c.ctx.baseUrl).hostname).sort());
+    expect([...SIMULATOR_HOSTS].sort()).toEqual(CASES.map((c) => new URL(c.ctx.baseUrl).hostname).sort());
+    for (const c of CASES) expect(simulatorFor(new URL(c.ctx.baseUrl).hostname)?.provider).toBe(c.id);
+    expect(simulatorFor('api.stripe.com')).toBeNull();
+  });
+
+  it("namespaces refs per instance, so two tenants' simulators never issue the same ref", async () => {
+    const stripe = CASES[0];
+    if (stripe === undefined) throw new Error('no cases');
+    const connector = connectorById(stripe.id);
+    const a = simulatorFor('api.stripe.sim', 'demoA');
+    const b = simulatorFor('api.stripe.sim', 'demoB');
+    if (connector === null || a === null || b === null) throw new Error('setup');
+    const input = sampleAuthorizeInput(stripe.tokens.approve);
+    const ra = await runTestFlow(connector.flows.authorize, input, stripe.ctx, a);
+    const rb = await runTestFlow(connector.flows.authorize, input, stripe.ctx, b);
+    expect(ra).toMatchObject({ value: { providerRef: 'pi_sim_demoA_1' } });
+    expect(rb).toMatchObject({ value: { providerRef: 'pi_sim_demoB_1' } });
   });
 });

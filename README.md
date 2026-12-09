@@ -11,7 +11,7 @@ pnpm install       # also installs git hooks (.githooks)
 pnpm verify        # format + typecheck + lint + tests: the one gate
 ```
 
-Run the gateway locally on the Workers runtime, keyless, against the built-in Stripe, Checkout.com and Square simulators (routed in that order):
+Run the gateway and the demo page locally on the Workers runtime, keyless, against the built-in Stripe, Checkout.com and Square simulators (routed in that order). Open http://localhost:8787 for the demo: each browser gets its own sandbox tenant (`POST /demo/session`), runs failure scenarios and watches each payment's timeline (`GET /v1/payments/:id/timeline`). Or call the API directly:
 
 ```bash
 pnpm keys:issue tenant_dev test > /tmp/keys   # prints a pepper + hashed key record + your API key (once)
@@ -30,6 +30,10 @@ Simulator tokens (source: `packages/connectors/src/*/simulator.ts`):
 | customer action (3DS / SCA)            | `pm_card_authenticationRequired`          | `tok_sim_3ds`                      | `cnon:card-nonce-requires-verification` |
 | processed, response lost (ambiguous)   | `pm_sim_timeout_after_processing`         | `tok_sim_timeout_after_processing` | `cnon:sim_timeout_after_processing`     |
 | connection refused (safe to fail over) | `pm_sim_unreachable`                      | `tok_sim_unreachable`              | `cnon:sim_unreachable`                  |
+
+Profiles (approve now, fail later): `<prefix>sim_capture_timeout` and `<prefix>sim_refund_timeout` lose the first capture or refund response; `<prefix>sim_chaotic_webhooks` sends that payment's webhooks late, twice and out of order. Prefixes: `pm_`, `tok_`, `cnon:`.
+
+The simulators run in a Durable Object per tenant and provider (`apps/worker/src/sim-object.ts`). State is a request log replayed on start (the simulators are deterministic), and webhooks are signed and delivered to `/webhooks/<tenant>/<provider>` through an outbox and the object's alarm.
 
 To use a real sandbox instead, point `<ID>_BASE_URL` in `apps/worker/wrangler.jsonc` at the provider and add its secrets (see `.env.example`).
 

@@ -1,6 +1,14 @@
 import { z } from 'zod';
-import { parseJson, type HttpRequest, type HttpResponse } from '@payment/connector-kit';
-import { minor, ProviderSimulator, simReply, wire, type SimRequest } from '../simulator.ts';
+import { hmacSha256Hex, parseJson, type HttpRequest, type HttpResponse } from '@payment/connector-kit';
+import {
+  isoAt,
+  minor,
+  ProviderSimulator,
+  simReply,
+  wire,
+  type SimOp,
+  type SimRequest,
+} from '../simulator.ts';
 import type { PaymentStatus } from './schemas.ts';
 
 const Body = z.object({
@@ -35,10 +43,12 @@ interface SimPayment {
  *   tok_sim_3ds                       202 Pending with a redirect link (3DS)
  *   tok_sim_timeout_after_processing  processes, then the response is lost (ambiguous)
  *   tok_sim_unreachable               connection refused (provably not sent)
+ *   tok_sim_capture_timeout / tok_sim_refund_timeout / tok_sim_chaotic_webhooks   profiles (see base)
  * Captures, voids and refunds answer 202 + action id, like the real API; the state changes at once,
- * so a later GET (or, from step 3 of plans/showcase, a webhook) shows the result.
+ * and the result reaches us by a later GET or by webhook (payment_captured is a delta: we re-sync).
  */
 export class CheckoutSimulator extends ProviderSimulator {
+  readonly provider = 'checkout';
   readonly #payments = new Map<string, SimPayment>();
 
   /** Provider-side truth, so tests can prove we never charge, capture or refund more than we record. */
@@ -51,13 +61,33 @@ export class CheckoutSimulator extends ProviderSimulator {
     };
   }
 
+  async signWebhook(secret: string, _url: string, body: string): Promise<Record<string, string>> {
+    return { 'cko-signature': await hmacSha256Hex(secret, body) };
+  }
+
   protected describe(request: HttpRequest): SimRequest {
     const body = request.body === null ? null : parseJson(request.body, Body);
+    const path = new URL(request.url).pathname;
+    const [, id, action] = path.split('/').filter(Boolean);
+    const op: SimOp =
+      request.method === 'GET'
+        ? 'read'
+        : id === undefined
+          ? 'create'
+          : action === 'captures'
+            ? 'capture'
+            : action === 'voids'
+              ? 'void'
+              : action === 'refunds'
+                ? 'refund'
+                : 'other';
     return {
       request,
-      path: new URL(request.url).pathname,
+      path,
       idempotencyKey: request.headers['cko-idempotency-key'] ?? null,
-      token: body?.ok === true ? (body.value.source?.token ?? null) : null,
+      token: op === 'create' && body?.ok === true ? (body.value.source?.token ?? null) : null,
+      op,
+      ref: id ?? null,
     };
   }
 
@@ -99,6 +129,7 @@ export class CheckoutSimulator extends ProviderSimulator {
     if (token === 'tok_sim_decline') {
       const p: SimPayment = { ...base, status: 'Declined', authorized: 0n, actions: [], redirect: null };
       this.#payments.set(p.id, p);
+      this.#event(p, 'payment_declined', null, 0n);
       return simReply(201, { ...view(p), approved: false, response_code: '20051' });
     }
     if (token === 'tok_sim_3ds') {
@@ -115,12 +146,16 @@ export class CheckoutSimulator extends ProviderSimulator {
       actions: [auth],
       redirect: null,
     };
+    this.remember(p.id, token);
+    this.#payments.set(p.id, p);
+    this.#event(p, 'payment_approved', null, amount);
     if (body.capture === true) {
       p.status = 'Captured';
       p.captured = amount;
-      p.actions.push({ id: this.nextId('act_sim_'), type: 'Capture', amount });
+      const capture: Action = { id: this.nextId('act_sim_'), type: 'Capture', amount };
+      p.actions.push(capture);
+      this.#event(p, 'payment_captured', capture.id, amount);
     }
-    this.#payments.set(p.id, p);
     return simReply(201, { ...view(p), approved: true, response_code: '10000' });
   }
 
@@ -152,7 +187,18 @@ export class CheckoutSimulator extends ProviderSimulator {
   #accepted(p: SimPayment, type: Action['type'], amount: bigint): HttpResponse {
     const action: Action = { id: this.nextId('act_sim_'), type, amount };
     p.actions.push(action);
+    const eventType = {
+      Authorization: 'payment_approved',
+      Capture: 'payment_captured',
+      Void: 'payment_voided',
+      Refund: 'payment_refunded',
+    }[type];
+    this.#event(p, eventType, action.id, amount);
     return simReply(202, { action_id: action.id, reference: null });
+  }
+  #event(p: SimPayment, type: string, actionId: string | null, amount: bigint): void {
+    const data = { id: p.id, action_id: actionId, amount: wire(amount), currency: p.currency };
+    this.emit(p.id, (id) => ({ id, type, created_on: isoAt(this.now()), data }));
   }
 }
 

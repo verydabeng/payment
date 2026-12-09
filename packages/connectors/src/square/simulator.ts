@@ -1,6 +1,14 @@
 import { z } from 'zod';
-import { parseJson, type HttpRequest, type HttpResponse } from '@payment/connector-kit';
-import { minor, ProviderSimulator, simReply, wire, type SimRequest } from '../simulator.ts';
+import { hmacSha256Base64, parseJson, type HttpRequest, type HttpResponse } from '@payment/connector-kit';
+import {
+  isoAt,
+  minor,
+  ProviderSimulator,
+  simReply,
+  wire,
+  type SimOp,
+  type SimRequest,
+} from '../simulator.ts';
 import type { Payment } from './schemas.ts';
 
 const Body = z.object({
@@ -34,10 +42,14 @@ interface SimRefund {
  *   cnon:card-nonce-requires-verification   402 CARD_DECLINED_VERIFICATION_REQUIRED (SCA)
  *   cnon:sim_timeout_after_processing       processes, then the response is lost (ambiguous)
  *   cnon:sim_unreachable                    connection refused (provably not sent)
+ *   cnon:sim_capture_timeout / cnon:sim_refund_timeout / cnon:sim_chaotic_webhooks   profiles (see base)
+ * Webhooks: payment.created / payment.updated / refund.created carrying the full object, signed over
+ * the notification URL + body, like Square.
  * The idempotency key is in the body, as on the real API. Complete and cancel carry no key; repeating
  * one on a payment already in that state answers 200, so a resumed call is harmless.
  */
 export class SquareSimulator extends ProviderSimulator {
+  readonly provider = 'square';
   readonly #payments = new Map<string, SimPayment>();
   readonly #refunds = new Map<string, SimRefund>();
 
@@ -51,14 +63,34 @@ export class SquareSimulator extends ProviderSimulator {
     };
   }
 
+  async signWebhook(secret: string, url: string, body: string): Promise<Record<string, string>> {
+    return { 'x-square-hmacsha256-signature': await hmacSha256Base64(secret, url + body) };
+  }
+
   protected describe(request: HttpRequest): SimRequest {
     const body = request.body === null ? null : parseJson(request.body, Body);
     const value = body?.ok === true ? body.value : null;
+    const path = new URL(request.url).pathname;
+    const [, resource, id, action] = path.split('/').filter(Boolean);
+    const op: SimOp =
+      request.method === 'GET'
+        ? 'read'
+        : resource === 'refunds'
+          ? 'refund'
+          : id === undefined
+            ? 'create'
+            : action === 'complete'
+              ? 'capture'
+              : action === 'cancel'
+                ? 'void'
+                : 'other';
     return {
       request,
-      path: new URL(request.url).pathname,
+      path,
       idempotencyKey: value?.idempotency_key ?? null,
-      token: value?.source_id ?? null,
+      token: op === 'create' ? (value?.source_id ?? null) : null,
+      op,
+      ref: op === 'refund' ? (value?.payment_id ?? null) : (id ?? null),
     };
   }
 
@@ -103,11 +135,16 @@ export class SquareSimulator extends ProviderSimulator {
       refunded: 0n,
     };
     this.#payments.set(p.id, p);
+    this.remember(p.id, token);
+    this.#paymentEvent(p, 'payment.created');
     return simReply(200, { payment: view(p) });
   }
 
   #move(p: SimPayment, to: 'COMPLETED' | 'CANCELED'): HttpResponse {
-    if (p.status === 'APPROVED') p.status = to;
+    if (p.status === 'APPROVED') {
+      p.status = to;
+      this.#paymentEvent(p, 'payment.updated');
+    }
     if (p.status !== to) return error(400, 'INVALID_REQUEST_ERROR', 'BAD_REQUEST');
     return simReply(200, { payment: view(p) });
   }
@@ -121,7 +158,25 @@ export class SquareSimulator extends ProviderSimulator {
     p.refunded += amount;
     const r: SimRefund = { id: this.nextId('sqr_sim_'), paymentId: p.id, currency: p.currency, amount };
     this.#refunds.set(r.id, r);
-    return simReply(200, { refund: refundView(r) });
+    const refund = refundView(r);
+    this.emit(p.id, (id) => this.#event(id, 'refund.created', 'refund', r.id, { refund }));
+    this.#paymentEvent(p, 'payment.updated');
+    return simReply(200, { refund });
+  }
+
+  #paymentEvent(p: SimPayment, type: string): void {
+    const payment = view(p);
+    this.emit(p.id, (id) => this.#event(id, type, 'payment', p.id, { payment }));
+  }
+
+  #event(id: string, type: string, objectType: string, objectId: string, object: unknown): unknown {
+    return {
+      merchant_id: 'M_SIM',
+      type,
+      event_id: id,
+      created_at: isoAt(this.now()),
+      data: { type: objectType, id: objectId, object },
+    };
   }
 }
 

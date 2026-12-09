@@ -1,5 +1,5 @@
-import type { HttpRequest, HttpResponse } from '@payment/connector-kit';
-import { minor, ProviderSimulator, simReply, wire, type SimRequest } from '../simulator.ts';
+import { hmacSha256Hex, type HttpRequest, type HttpResponse } from '@payment/connector-kit';
+import { minor, ProviderSimulator, simReply, wire, type SimOp, type SimRequest } from '../simulator.ts';
 
 interface Intent {
   readonly id: string;
@@ -24,8 +24,11 @@ interface Refund {
  *   pm_card_authenticationRequired           requires_action (3DS)
  *   pm_sim_timeout_after_processing          processes, then the response is lost (ambiguous)
  *   pm_sim_unreachable                       connection refused (provably not sent)
+ *   pm_sim_capture_timeout / pm_sim_refund_timeout / pm_sim_chaotic_webhooks   profiles (see base)
+ * Webhooks: payment_intent.* with the intent, refund.created with the refund, signed like Stripe.
  */
 export class StripeSimulator extends ProviderSimulator {
+  readonly provider = 'stripe';
   readonly #intents = new Map<string, Intent>();
   readonly #refunds = new Map<string, Refund>();
 
@@ -40,13 +43,39 @@ export class StripeSimulator extends ProviderSimulator {
     };
   }
 
+  async signWebhook(
+    secret: string,
+    _url: string,
+    body: string,
+    nowMs: number,
+  ): Promise<Record<string, string>> {
+    const t = String(Math.floor(nowMs / 1000));
+    return { 'stripe-signature': `t=${t},v1=${await hmacSha256Hex(secret, `${t}.${body}`)}` };
+  }
+
   protected describe(request: HttpRequest): SimRequest {
     const params = new URLSearchParams(request.body ?? '');
+    const path = new URL(request.url).pathname;
+    const [, resource, id, action] = path.split('/').filter(Boolean);
+    const op: SimOp =
+      request.method === 'GET'
+        ? 'read'
+        : resource === 'refunds'
+          ? 'refund'
+          : id === undefined
+            ? 'create'
+            : action === 'capture'
+              ? 'capture'
+              : action === 'cancel'
+                ? 'void'
+                : 'other';
     return {
       request,
-      path: new URL(request.url).pathname,
+      path,
       idempotencyKey: request.headers['idempotency-key'] ?? null,
-      token: params.get('payment_method'),
+      token: op === 'create' ? params.get('payment_method') : null,
+      op,
+      ref: op === 'refund' ? params.get('payment_intent') : (id ?? null),
     };
   }
 
@@ -67,10 +96,12 @@ export class StripeSimulator extends ProviderSimulator {
       if (action === 'capture' && pi.status === 'requires_capture') {
         const amount = params.has('amount_to_capture') ? minor(params.get('amount_to_capture')) : pi.amount;
         Object.assign(pi, { status: 'succeeded', received: amount, capturable: 0n });
+        this.#intentEvent(pi, 'payment_intent.succeeded');
         return simReply(200, view(pi));
       }
       if (action === 'cancel' && pi.status === 'requires_capture') {
         Object.assign(pi, { status: 'canceled', capturable: 0n });
+        this.#intentEvent(pi, 'payment_intent.canceled');
         return simReply(200, view(pi));
       }
       return simReply(400, {
@@ -87,6 +118,7 @@ export class StripeSimulator extends ProviderSimulator {
         paymentIntent: pi.id,
       };
       this.#refunds.set(refund.id, refund);
+      this.emit(pi.id, (id) => event(id, 'refund.created', this.now(), refundView(refund)));
       return simReply(200, refundView(refund));
     }
     if (resource === 'refunds' && id !== undefined) {
@@ -107,6 +139,7 @@ export class StripeSimulator extends ProviderSimulator {
       received: 0n,
     };
     this.#intents.set(pi.id, pi);
+    this.remember(pi.id, pm);
     if (pm === 'pm_card_chargeDeclinedInsufficientFunds') {
       return simReply(402, {
         error: {
@@ -127,15 +160,28 @@ export class StripeSimulator extends ProviderSimulator {
         },
       });
     }
+    const manual = params.get('capture_method') === 'manual';
     Object.assign(
       pi,
-      params.get('capture_method') === 'manual'
-        ? { status: 'requires_capture', capturable: amount }
-        : { status: 'succeeded', received: amount },
+      manual ? { status: 'requires_capture', capturable: amount } : { status: 'succeeded', received: amount },
     );
+    this.#intentEvent(pi, manual ? 'payment_intent.amount_capturable_updated' : 'payment_intent.succeeded');
     return simReply(200, view(pi));
   }
+
+  #intentEvent(pi: Intent, type: string): void {
+    const snapshot = view(pi);
+    this.emit(pi.id, (id) => event(id, type, this.now(), snapshot));
+  }
 }
+
+const event = (id: string, type: string, nowMs: number, object: unknown): Record<string, unknown> => ({
+  id,
+  object: 'event',
+  type,
+  created: Math.floor(nowMs / 1000),
+  data: { object },
+});
 
 const missing = (): HttpResponse =>
   simReply(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });

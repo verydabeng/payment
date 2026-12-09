@@ -3,14 +3,16 @@ import type { ProviderSimulator } from './simulator.ts';
 import { SquareSimulator } from './square/simulator.ts';
 import { StripeSimulator } from './stripe/simulator.ts';
 
-/**
- * One fresh simulator per provider, keyed by the `*.sim` host its connector's base URL points at.
- * Set `<ID>_BASE_URL=https://<host>` to send a provider's traffic to its simulator.
- */
-export function createSimulators(): ReadonlyMap<string, ProviderSimulator> {
-  return new Map<string, ProviderSimulator>([
-    ['api.stripe.sim', new StripeSimulator()],
-    ['api.checkout.sim', new CheckoutSimulator()],
-    ['connect.square.sim', new SquareSimulator()],
-  ]);
+const FACTORIES: Readonly<Record<string, (instance: string) => ProviderSimulator>> = {
+  'api.stripe.sim': (i) => new StripeSimulator(i),
+  'api.checkout.sim': (i) => new CheckoutSimulator(i),
+  'connect.square.sim': (i) => new SquareSimulator(i),
+};
+
+/** The `*.sim` hosts with a simulator. Set `<ID>_BASE_URL=https://<host>` to use one. */
+export const SIMULATOR_HOSTS: readonly string[] = Object.keys(FACTORIES);
+
+/** A fresh simulator for a `*.sim` host, or null when the host is not simulated. See ProviderSimulator for `instance`. */
+export function simulatorFor(host: string, instance = ''): ProviderSimulator | null {
+  return FACTORIES[host]?.(instance) ?? null;
 }

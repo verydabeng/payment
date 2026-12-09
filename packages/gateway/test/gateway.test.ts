@@ -54,6 +54,7 @@ async function world(wrap: (p: PaymentService) => PaymentService = (p) => p) {
     logger: createLogger((l) => logs.push(l)),
     publicOrigin: null,
     maxInFlight: 4,
+    timeline: (id) => Promise.resolve([{ at: 0, kind: 'request', text: `timeline of ${id}`, detail: {} }]),
   });
   const call = async (
     method: string,
@@ -95,6 +96,18 @@ describe('gateway end to end (Stripe simulator)', () => {
   let w: Awaited<ReturnType<typeof world>>;
   beforeEach(async () => {
     w = await world();
+  });
+
+  it("serves a payment's timeline to its tenant only", async () => {
+    const created = await w.call('POST', '/v1/payments', create, { key: 'order-tl' });
+    const id = String(get(created.body, 'id'));
+    const mine = await w.call('GET', `/v1/payments/${id}/timeline`, undefined, { key: null });
+    expect(mine).toMatchObject({
+      status: 200,
+      body: { object: 'list', data: [{ text: `timeline of ${id}` }] },
+    });
+    const theirs = await w.call('GET', `/v1/payments/${id}/timeline`, undefined, { key: null, tenant: 'b' });
+    expect(theirs.status).toBe(404);
   });
 
   it('authorizes, captures partially, refunds, and reads back', async () => {

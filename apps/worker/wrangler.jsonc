@@ -4,8 +4,22 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
-  "durable_objects": { "bindings": [{ "name": "PAYMENTS", "class_name": "PaymentObject" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PaymentObject"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "PAYMENTS", "class_name": "PaymentObject" },
+      // One per demo tenant per simulated provider: request log, webhook outbox (src/sim-object.ts).
+      { "name": "SIMULATORS", "class_name": "SimulatorObject" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PaymentObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["SimulatorObject"] },
+  ],
+  // Per client IP: demo sandboxes created, and API calls. Abuse protection for the public demo.
+  "ratelimits": [
+    { "name": "SESSION_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "1002", "simple": { "limit": 300, "period": 60 } },
+  ],
   // Provider-ref -> payment id index, plus the `watch:` list of payments with pending recovery. Create with `wrangler kv namespace create INDEX` before deploying.
   "kv_namespaces": [{ "binding": "INDEX", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
   // Safety-net sweep over watched (uncertain) payments; each payment's own alarm is the primary path.
@@ -19,9 +33,11 @@
     "CHECKOUT_BASE_URL": "https://api.checkout.sim",
     "SQUARE_BASE_URL": "https://connect.square.sim",
     "PUBLIC_ORIGIN": "",
+    // Turnstile on demo sandbox creation: set the site key here and TURNSTILE_SECRET as a secret.
+    "TURNSTILE_SITE_KEY": "",
     // Calls in flight per provider host per isolate (bulkhead); match the provider rate limit.
     "PROVIDER_MAX_IN_FLIGHT": "64",
   },
-  // Secrets (wrangler secret put / .dev.vars): API_KEY_PEPPER, BOOTSTRAP_API_KEYS, and per provider
+  // Secrets (wrangler secret put / .dev.vars): API_KEY_PEPPER, BOOTSTRAP_API_KEYS, TURNSTILE_SECRET, and per provider
   // <ID>_<SNAKE_CASE_NAME> for each name in connector.config, plus <ID>_WEBHOOK_SECRETS (comma-separated).
 }

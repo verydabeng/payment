@@ -1,7 +1,16 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { CanonicalEvent, Money, Payment, PaymentId, ProviderId, Result } from '@payment/core';
+import {
+  format,
+  type CanonicalEvent,
+  type Money,
+  type Payment,
+  type PaymentId,
+  type ProviderId,
+  type Result,
+} from '@payment/core';
 import { consoleLogger } from '@payment/connector-kit';
 import { CONNECTORS } from '@payment/connectors';
+import type { TimelineEntry } from '@payment/gateway';
 import {
   DEFAULT_LIMITS,
   DEFAULT_RECOVERY,
@@ -14,7 +23,16 @@ import {
 } from '@payment/orchestrator';
 import type { Env } from './env.ts';
 import { alarmAt, indexWrites, projectionOf, samePublication, type Projection } from './projection.ts';
-import { accountsFromEnv, clock, ids, random, routingFromEnv, transportFor } from './runtime.ts';
+import { transportFor } from './provider-transport.ts';
+import { accountsFromEnv, clock, ids, random, routingFromEnv } from './runtime.ts';
+import {
+  changes,
+  RecordingTransport,
+  recoveryEntry,
+  requestEntry,
+  Timeline,
+  webhookEntry,
+} from './timeline.ts';
 
 const RECORD = 'record';
 const PUBLISHED = 'published';
@@ -29,6 +47,8 @@ class DurableStore implements PaymentStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly published: () => Projection | null,
+    /** Observes every committed change (the timeline). Never affects what is stored. */
+    private readonly changed: (prev: PaymentRecord | null, next: PaymentRecord) => void,
   ) {}
 
   async get(): Promise<PaymentRecord | null> {
@@ -40,6 +60,7 @@ class DurableStore implements PaymentStore {
     const existing = await this.get();
     if (existing !== null) return { inserted: false, record: existing };
     await this.#write(record);
+    this.changed(null, record);
     return { inserted: true, record };
   }
 
@@ -47,7 +68,10 @@ class DurableStore implements PaymentStore {
     const current = await this.get();
     if (current === null) return null;
     const next = change(current);
-    if (next !== current) await this.#write(next);
+    if (next !== current) {
+      await this.#write(next);
+      this.changed(current, next);
+    }
     return next;
   }
 
@@ -72,6 +96,7 @@ type R<T> = Promise<Result<T, OrchestratorError>>;
 export class PaymentObject extends DurableObject<Env> {
   readonly #orchestrator: Orchestrator;
   readonly #store: DurableStore;
+  readonly #timeline: Timeline;
   #published: Projection | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -79,7 +104,15 @@ export class PaymentObject extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       this.#published = (await ctx.storage.get<Projection>(PUBLISHED)) ?? null;
     });
-    this.#store = new DurableStore(ctx.storage, () => this.#published);
+    const timeline = new Timeline(ctx.storage.sql);
+    this.#timeline = timeline;
+    this.#store = new DurableStore(
+      ctx.storage,
+      () => this.#published,
+      (prev, next) => {
+        timeline.add(...changes(prev, next));
+      },
+    );
     this.#orchestrator = new Orchestrator({
       store: this.#store,
       observer: {
@@ -89,7 +122,9 @@ export class PaymentObject extends DurableObject<Env> {
       },
       connectors: CONNECTORS,
       accounts: accountsFromEnv(env),
-      transport: transportFor(env),
+      transport: new RecordingTransport(transportFor(env), (e) => {
+        timeline.add(e);
+      }),
       clock,
       random,
       ids,
@@ -101,22 +136,35 @@ export class PaymentObject extends DurableObject<Env> {
   }
 
   authorize(cmd: AuthorizeCommand): R<Payment> {
+    this.#timeline.add(
+      requestEntry(`authorize ${format(cmd.amount)}, ${cmd.captureMode} capture`, {
+        providers: Object.keys(cmd.tokens).join(', '),
+      }),
+    );
     return this.#then(this.#orchestrator.authorize(cmd));
   }
   get(id: PaymentId): Promise<Payment | null> {
     return this.#orchestrator.get(id);
   }
+  timeline(): readonly TimelineEntry[] {
+    return this.#timeline.list();
+  }
   capture(id: PaymentId, amount: Money | null, key: string): R<Payment> {
+    this.#timeline.add(requestEntry(`capture ${amount === null ? 'in full' : format(amount)}`, { key }));
     return this.#then(this.#orchestrator.capture(id, amount, key));
   }
   void(id: PaymentId, key: string): R<Payment> {
+    this.#timeline.add(requestEntry('void', { key }));
     return this.#then(this.#orchestrator.void(id, key));
   }
   refund(id: PaymentId, amount: Money | null, key: string): R<Payment> {
+    this.#timeline.add(requestEntry(`refund ${amount === null ? 'in full' : format(amount)}`, { key }));
     return this.#then(this.#orchestrator.refund(id, amount, key));
   }
-  applyEvent(event: CanonicalEvent): R<EventResult> {
-    return this.#then(this.#orchestrator.applyEvent(event));
+  async applyEvent(event: CanonicalEvent): R<EventResult> {
+    const r = await this.#then(this.#orchestrator.applyEvent(event));
+    this.#timeline.add(webhookEntry(event.provider, event.providerEventId, r.ok ? r.value : r.error.kind));
+    return r;
   }
 
   /**
@@ -135,6 +183,15 @@ export class PaymentObject extends DurableObject<Env> {
         const r = await this.#orchestrator.wake(rec.payment.id);
         const after = await this.#store.get();
         // One line per wake: the recovery signal for dashboards (backlog, attempts, review).
+        // Only wake-ups that were due: alarms that just retry the index publish are not recovery.
+        if (rec.followUp !== null && rec.followUp.at <= Date.now())
+          this.#timeline.add(
+            recoveryEntry(`recovery wake-up: ${rec.payment.status} → ${after?.payment.status ?? 'gone'}`, {
+              from: rec.payment.status,
+              to: after?.payment.status ?? null,
+              error: r.ok ? null : r.error.kind,
+            }),
+          );
         consoleLogger.log(r.ok ? 'info' : 'warn', 'payment wake', {
           payment: rec.payment.id,
           from: rec.payment.status,

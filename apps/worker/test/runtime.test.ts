@@ -1,13 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECOVERY, backoffMs } from '@payment/orchestrator';
 import { DEFAULT_GUARD, GuardedTransport } from '@payment/connector-kit';
-import { guardFromEnv, random, transportFor } from '../src/runtime.ts';
+import { guardFromEnv, random, TenantGuardedTransport } from '../src/runtime.ts';
 
 describe('runtime ports', () => {
-  it('provider calls go through one guarded transport per isolate (breaker + bulkhead + metrics)', () => {
-    const env = {};
-    expect(transportFor(env)).toBeInstanceOf(GuardedTransport);
-    expect(transportFor(env)).toBe(transportFor(env));
+  it("a simulated provider failing for one tenant trips only that tenant's breaker", async () => {
+    const reached: string[] = [];
+    const failing = {
+      send: (r: { url: string }) => {
+        reached.push(r.url.includes('/t/demo_a/') ? 'a' : 'b');
+        return Promise.resolve({ kind: 'not_sent' as const, message: 'down' });
+      },
+    };
+    const policy = { ...DEFAULT_GUARD, failureThreshold: 2 };
+    const t = new TenantGuardedTransport(
+      () => new GuardedTransport(failing, policy, Date.now, () => undefined),
+    );
+    const req = (tenant: string) => ({
+      method: 'GET' as const,
+      url: `https://api.stripe.sim/t/${tenant}/v1/payment_intents/pi_1`,
+      headers: {},
+      body: null,
+    });
+    const a = req('demo_a');
+    await t.send(a, 1000);
+    await t.send(a, 1000);
+    await t.send(a, 1000);
+    await t.send(a, 1000);
+    expect(reached).toEqual(['a', 'a']); // open after 2 failures: calls 3 and 4 refused without sending
+    await t.send(req('demo_b'), 1000);
+    expect(reached).toEqual(['a', 'a', 'b']); // demo_b's breaker is still closed
   });
 
   it('PROVIDER_MAX_IN_FLIGHT tunes the bulkhead; garbage falls back to the default', () => {
