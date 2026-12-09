@@ -1,4 +1,5 @@
 import { consoleLogger, inBatches } from '@payment/connector-kit';
+import { capacityReached, isDailyLimit } from './capacity.ts';
 import { allowed, clientIp, demo } from './demo.ts';
 import type { Env } from './env.ts';
 import { gatewayFor, paymentStub } from './gateway.ts';
@@ -27,9 +28,9 @@ async function sweep(env: Env): Promise<void> {
   await inBatches(page.keys, SWEEP_CONCURRENCY, (k) =>
     paymentStub(env, k.name.slice(WATCH_PREFIX.length)).heal(),
   );
-  await (page.list_complete
-    ? env.INDEX.delete(SWEEP_CURSOR)
-    : env.INDEX.put(SWEEP_CURSOR, page.cursor, { expirationTtl: 86_400 }));
+  // Only touch the cursor when it changes: on the free plan every KV write and delete is budgeted.
+  if (!page.list_complete) await env.INDEX.put(SWEEP_CURSOR, page.cursor, { expirationTtl: 86_400 });
+  else if (cursor !== null) await env.INDEX.delete(SWEEP_CURSOR);
   consoleLogger.log('info', 'sweep', { poked: page.keys.length, complete: page.list_complete });
 }
 
@@ -45,9 +46,14 @@ const rateLimited = (): Response =>
  */
 async function fetchHandler(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname.split('/').filter(Boolean);
-  if (path[0] === 'demo') return demo(request, env, path);
-  if (path[0] === 'v1' && !(await allowed(env.API_LIMIT, clientIp(request)))) return rateLimited();
-  return gatewayFor(env)(request);
+  try {
+    if (path[0] === 'demo') return await demo(request, env, path);
+    if (path[0] === 'v1' && !(await allowed(env.API_LIMIT, clientIp(request)))) return rateLimited();
+    return await gatewayFor(env)(request);
+  } catch (e) {
+    if (isDailyLimit(e)) return capacityReached(Date.now());
+    throw e;
+  }
 }
 
 export default {

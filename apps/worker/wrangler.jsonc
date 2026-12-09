@@ -28,7 +28,8 @@
   // Provider-ref -> payment id index, plus the `watch:` list of payments with pending recovery. Created with `wrangler kv namespace create INDEX`.
   "kv_namespaces": [{ "binding": "INDEX", "id": "4b06f460557d4968a1a308c801413a1f" }],
   // Safety-net sweep over watched (uncertain) payments; each payment's own alarm is the primary path.
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // Every 30 min: each run lists KV, and the free plan allows 1,000 lists a day.
+  "triggers": { "crons": ["*/30 * * * *"] },
   "vars": {
     // Tenant provider preference order (failover order).
     "ROUTING": "stripe,checkout,square",

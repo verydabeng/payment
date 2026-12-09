@@ -22,8 +22,13 @@ const DAY_S = 86_400;
 export const REF_TTL_SECONDS = 400 * DAY_S;
 /** A payment uncertain for this long is long past review; the entry just stops occupying the sweep. */
 export const WATCH_TTL_SECONDS = 30 * DAY_S;
-/** If publishing failed, retry this soon (the alarm carries it). */
+/** If publishing failed, retry this soon (the alarm carries it), doubling per failure up to the max. */
 export const PUBLISH_RETRY_MS = 5_000;
+/** A KV outage or daily cap can last hours: back off to hourly instead of waking every 5 s. */
+export const PUBLISH_RETRY_MAX_MS = 3_600_000;
+
+export const publishRetryMs = (failures: number): number =>
+  Math.min(PUBLISH_RETRY_MS * 2 ** Math.min(failures, 20), PUBLISH_RETRY_MAX_MS);
 /** Never re-arm an alarm in the past: a wake that failed to reschedule retries after this floor. */
 export const MIN_ALARM_DELAY_MS = 1_000;
 
@@ -63,10 +68,14 @@ export function indexWrites(id: PaymentId, desired: Projection, published: Proje
 }
 
 /** When the payment's alarm must fire: its follow-up, or soon if the index is behind. */
-export function alarmAt(rec: PaymentRecord | null, publishPending: boolean, nowMs: number): number | null {
-  const due = [rec?.followUp?.at ?? null, publishPending ? nowMs + PUBLISH_RETRY_MS : null].filter(
-    (t): t is number => t !== null,
-  );
+/** `publishFailures`: null when the index is up to date, else how many publish attempts failed in a row. */
+export function alarmAt(
+  rec: PaymentRecord | null,
+  publishFailures: number | null,
+  nowMs: number,
+): number | null {
+  const retry = publishFailures === null ? null : nowMs + publishRetryMs(publishFailures);
+  const due = [rec?.followUp?.at ?? null, retry].filter((t): t is number => t !== null);
   if (due.length === 0) return null;
   return Math.max(Math.min(...due), nowMs + MIN_ALARM_DELAY_MS);
 }

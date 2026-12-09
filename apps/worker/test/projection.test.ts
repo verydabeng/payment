@@ -14,6 +14,7 @@ import {
   indexWrites,
   MIN_ALARM_DELAY_MS,
   projectionOf,
+  PUBLISH_RETRY_MAX_MS,
   PUBLISH_RETRY_MS,
   REF_TTL_SECONDS,
   WATCH_TTL_SECONDS,
@@ -90,11 +91,17 @@ describe('index projection (level-triggered outbox)', () => {
 
   it('a crash between the record write and the publish leaves an alarm that retries it', () => {
     const r = rec({ providerRef: 'pi_1' });
-    expect(alarmAt(r, true, 1_000)).toBe(1_000 + PUBLISH_RETRY_MS);
-    expect(alarmAt(r, false, 1_000)).toBeNull();
+    expect(alarmAt(r, 0, 1_000)).toBe(1_000 + PUBLISH_RETRY_MS);
+    expect(alarmAt(r, null, 1_000)).toBeNull();
+  });
+
+  it('backs off while publishing keeps failing (a KV outage or daily cap), up to hourly', () => {
+    const r = rec({ providerRef: 'pi_1' });
+    expect([0, 1, 2, 3].map((n) => alarmAt(r, n, 0))).toEqual([5_000, 10_000, 20_000, 40_000]);
+    expect(alarmAt(r, 50, 0)).toBe(PUBLISH_RETRY_MAX_MS);
   });
 
   it('never arms an alarm in the past', () => {
-    expect(alarmAt(rec({ uncertainAt: 10 }), false, 1_000)).toBe(1_000 + MIN_ALARM_DELAY_MS);
+    expect(alarmAt(rec({ uncertainAt: 10 }), null, 1_000)).toBe(1_000 + MIN_ALARM_DELAY_MS);
   });
 });

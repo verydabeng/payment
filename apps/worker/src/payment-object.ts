@@ -36,6 +36,8 @@ import {
 
 const RECORD = 'record';
 const PUBLISHED = 'published';
+/** Consecutive failed index publishes; drives the retry backoff. Survives eviction. */
+const PUBLISH_FAILURES = 'publish_failures';
 
 /**
  * Store for ONE payment, inside its Durable Object. Single writer; `insert`/`update` only await
@@ -46,7 +48,7 @@ const PUBLISHED = 'published';
 class DurableStore implements PaymentStore {
   constructor(
     private readonly storage: DurableObjectStorage,
-    private readonly published: () => Projection | null,
+    private readonly published: () => { readonly projection: Projection | null; readonly failures: number },
     /** Observes every committed change (the timeline). Never affects what is stored. */
     private readonly changed: (prev: PaymentRecord | null, next: PaymentRecord) => void,
   ) {}
@@ -82,8 +84,9 @@ class DurableStore implements PaymentStore {
   }
 
   #write(record: PaymentRecord): Promise<unknown> {
-    const pending = !samePublication(projectionOf(record), this.published());
-    const at = alarmAt(record, pending, Date.now());
+    const { projection, failures } = this.published();
+    const pending = !samePublication(projectionOf(record), projection);
+    const at = alarmAt(record, pending ? failures : null, Date.now());
     return Promise.all([
       this.storage.put(RECORD, record),
       at === null ? this.storage.deleteAlarm() : this.storage.setAlarm(at),
@@ -98,17 +101,23 @@ export class PaymentObject extends DurableObject<Env> {
   readonly #store: DurableStore;
   readonly #timeline: Timeline;
   #published: Projection | null = null;
+  #publishFailures = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
-      this.#published = (await ctx.storage.get<Projection>(PUBLISHED)) ?? null;
+      const [published, failures] = await Promise.all([
+        ctx.storage.get<Projection>(PUBLISHED),
+        ctx.storage.get<number>(PUBLISH_FAILURES),
+      ]);
+      this.#published = published ?? null;
+      this.#publishFailures = failures ?? 0;
     });
     const timeline = new Timeline(ctx.storage.sql);
     this.#timeline = timeline;
     this.#store = new DurableStore(
       ctx.storage,
-      () => this.#published,
+      () => ({ projection: this.#published, failures: this.#publishFailures }),
       (prev, next) => {
         timeline.add(...changes(prev, next));
       },
@@ -231,12 +240,20 @@ export class PaymentObject extends DurableObject<Env> {
         );
         await this.ctx.storage.put(PUBLISHED, desired);
         this.#published = desired;
+        if (this.#publishFailures > 0) await this.ctx.storage.delete(PUBLISH_FAILURES);
+        this.#publishFailures = 0;
       } catch (e) {
-        // The alarm set with the record retries soon; nothing is lost.
-        consoleLogger.log('warn', 'index publish failed', { error: e instanceof Error ? e.name : 'unknown' });
+        // The alarm retries, backing off while KV keeps refusing (an outage or the free plan's daily cap).
+        this.#publishFailures += 1;
+        await this.ctx.storage.put(PUBLISH_FAILURES, this.#publishFailures);
+        consoleLogger.log('warn', 'index publish failed', {
+          error: e instanceof Error ? e.message : 'unknown',
+          failures: this.#publishFailures,
+        });
       }
     }
-    const at = alarmAt(rec, !samePublication(desired, this.#published), Date.now());
+    const stale = !samePublication(desired, this.#published);
+    const at = alarmAt(rec, stale ? this.#publishFailures : null, Date.now());
     await (at === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at));
   }
 }
