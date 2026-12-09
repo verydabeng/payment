@@ -33,56 +33,112 @@
       </ul>
     </header>
 
+    <div id="capacity" class="capacity" role="status" hidden></div>
+
     <main class="lab">
-      <section class="panel" aria-labelledby="scenarios-h">
-        <h2 id="scenarios-h">Scenarios</h2>
-        <p class="hint">Each one opens a real payment in your own sandbox and injects one failure.</p>
-        <div id="scenarios" class="scenarios"></div>
+      <section class="panel controls" aria-label="Try it">
+        <div id="human-check" class="human-check" hidden>
+          <p class="hint">A quick check that you are human, then your sandbox opens.</p>
+          <div id="human-check-widget"></div>
+        </div>
+        <div class="tabs" role="tablist" aria-label="How to try it">
+          <button
+            id="tab-scenarios"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="pane-scenarios"
+          >
+            Scenarios
+          </button>
+          <button
+            id="tab-console"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="pane-console"
+          >
+            Build your own
+          </button>
+        </div>
+
+        <div id="pane-scenarios" role="tabpanel" aria-labelledby="tab-scenarios">
+          <p class="hint">Each one opens a real payment in your own sandbox and injects one failure.</p>
+          <div id="scenarios" class="scenarios"></div>
+        </div>
+
+        <div id="pane-console" role="tabpanel" aria-labelledby="tab-console" hidden>
+          <p class="hint">
+            Choose how each provider behaves, then authorize. The orchestrator tries them in this order.
+          </p>
+          <div id="cards" class="cards"></div>
+          <div class="pair">
+            <label class="field"
+              ><span>Amount (USD)</span><input id="amount" value="25.00" inputmode="decimal"
+            /></label>
+            <label class="field">
+              <span>Capture</span>
+              <select id="capture-method">
+                <option value="manual">Manual</option>
+                <option value="automatic">Automatic</option>
+              </select>
+            </label>
+          </div>
+          <button id="authorize" type="button" class="primary wide" data-action="authorize">Authorize</button>
+          <div class="then">
+            <p class="hint">Then, on that payment:</p>
+            <label class="field"
+              ><span>Amount (blank = full)</span><input id="op-amount" placeholder="full" inputmode="decimal"
+            /></label>
+            <div class="row">
+              <button id="capture" type="button" data-action="capture">Capture</button>
+              <button id="refund" type="button" data-action="refund">Refund</button>
+              <button id="void" type="button" data-action="void">Void</button>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <section class="panel live" aria-labelledby="scenario-title" aria-live="polite">
+      <section id="live" class="panel live" aria-labelledby="scenario-title" aria-live="polite">
         <div class="live-head">
-          <h2 id="scenario-title">Pick a scenario</h2>
+          <h2 id="scenario-title">What you will see</h2>
           <span id="watching" class="subtle"></span>
         </div>
+        <p id="expect" class="expect" hidden></p>
         <p id="verdict" class="verdict muted"></p>
-        <div id="payment" class="payment"></div>
-        <h3>API calls</h3>
-        <ol id="steps" class="steps"></ol>
-        <h3>Timeline</h3>
-        <ol id="timeline" class="timeline"></ol>
+        <div id="payment" class="payment" hidden></div>
+        <h3 id="timeline-h" hidden>Timeline</h3>
+        <ol id="timeline" class="timeline">
+          <li class="guide">
+            Pick a scenario. Its payment appears here, followed by everything that happens to it, as it
+            happens:
+          </li>
+          <li class="tl tl-request">
+            <span></span><span class="tl-kind">request</span><span>what you asked the API for</span>
+          </li>
+          <li class="tl tl-provider">
+            <span></span><span class="tl-kind">provider</span
+            ><span>each call to Stripe, Checkout.com or Square, and how it went</span>
+          </li>
+          <li class="tl tl-status">
+            <span></span><span class="tl-kind">status</span
+            ><span>the payment moving forward (it never moves back)</span>
+          </li>
+          <li class="tl tl-webhook">
+            <span></span><span class="tl-kind">webhook</span
+            ><span>what a provider reports later, applied only if it is news</span>
+          </li>
+          <li class="tl tl-recovery">
+            <span></span><span class="tl-kind">recovery</span
+            ><span>safety alarms that finish the job if anything is left uncertain</span>
+          </li>
+        </ol>
+        <details id="requests" class="requests" hidden>
+          <summary>Your API requests <span id="steps-count" class="subtle"></span></summary>
+          <ol id="steps" class="steps"></ol>
+        </details>
       </section>
     </main>
-
-    <section class="panel console" aria-labelledby="console-h">
-      <h2 id="console-h">Build your own failure</h2>
-      <p class="hint">
-        Choose how each provider behaves, then authorize. Failover order is Stripe, Checkout.com, Square.
-      </p>
-      <div class="console-grid">
-        <label class="field"
-          ><span>Amount (USD)</span><input id="amount" value="25.00" inputmode="decimal"
-        /></label>
-        <label class="field">
-          <span>Capture</span>
-          <select id="capture-method">
-            <option value="manual">Manual</option>
-            <option value="automatic">Automatic</option>
-          </select>
-        </label>
-        <div id="cards" class="cards"></div>
-      </div>
-      <div class="actions">
-        <button id="authorize" type="button" class="primary" data-action="authorize">Authorize</button>
-        <label class="field inline"
-          ><span>Amount for capture / refund</span
-          ><input id="op-amount" placeholder="full" inputmode="decimal"
-        /></label>
-        <button id="capture" type="button" data-action="capture">Capture</button>
-        <button id="refund" type="button" data-action="refund">Refund</button>
-        <button id="void" type="button" data-action="void">Void</button>
-      </div>
-    </section>
 
     <section class="how" aria-labelledby="how-h">
       <h2 id="how-h">How it is built</h2>
@@ -133,8 +189,42 @@
       </div>
     </section>
 
+    <section class="colophon" aria-labelledby="colophon-h">
+      <h2 id="colophon-h">Colophon</h2>
+      <p class="colophon-lede">
+        A personal project about how payments fail, and how to build them so that failure is boring.
+      </p>
+      <dl>
+        <dt>Runs on</dt>
+        <dd>
+          Cloudflare Workers. One Durable Object per payment (SQLite storage and alarms), Workers KV for the
+          provider-reference index, and static assets for this page. All on the free plan, so there is a daily
+          limit: past it, the demo pauses until 00:00 UTC.
+        </dd>
+        <dt>Written in</dt>
+        <dd>
+          TypeScript, strict, in a pnpm monorepo. One canonical payment model, money as integer minor units,
+          and every external input parsed with a schema.
+        </dd>
+        <dt>Checked by</dt>
+        <dd>
+          TLA+ models for "never charge twice" and crash recovery; crash-point, chaos and property tests; and
+          custom lint rules that make the repo's conventions build errors.
+        </dd>
+        <dt>Providers</dt>
+        <dd>
+          Simulators that speak the Stripe, Checkout.com and Square request, error and webhook formats. No
+          real provider is called and no real card is used. Not affiliated with any of them.
+        </dd>
+        <dt>This page</dt>
+        <dd>
+          No framework and no analytics: about 11 KB of script and system fonts. Your sandbox key stays in
+          this tab and expires after 24 hours.
+        </dd>
+      </dl>
+    </section>
+
     <footer class="footer">
-      <div id="turnstile" hidden></div>
       <p>
         <span id="sandbox" class="mono"></span>
         <button id="new-sandbox" type="button" class="link">New sandbox</button>

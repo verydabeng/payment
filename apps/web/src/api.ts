@@ -43,7 +43,7 @@ export type Result<T> =
 
 /** `fetch`, or a stand-in (tests route requests to an in-process gateway). */
 export type Fetcher = (path: string, init: RequestInit) => Promise<Response>;
-const browserFetch: Fetcher = (path, init) => fetch(path, init);
+export const browserFetch: Fetcher = (path, init) => fetch(path, init);
 
 async function call<T>(
   schema: z.ZodMiniType<T>,
@@ -72,13 +72,16 @@ async function call<T>(
     : { ok: false, status: res.status, type: 'http', message: `HTTP ${String(res.status)}` };
 }
 
-export const fetchConfig = (): Promise<Result<Config>> => call(Config, '/demo/config', { method: 'GET' });
+export const fetchConfig = (fetcher?: Fetcher): Promise<Result<Config>> =>
+  call(Config, '/demo/config', { method: 'GET' }, fetcher);
 
-export const createSession = (turnstileToken: string | null): Promise<Result<Session>> =>
-  call(Session, '/demo/session', {
-    method: 'POST',
-    body: turnstileToken === null ? {} : { turnstile_token: turnstileToken },
-  });
+export const createSession = (turnstileToken: string | null, fetcher?: Fetcher): Promise<Result<Session>> =>
+  call(
+    Session,
+    '/demo/session',
+    { method: 'POST', body: turnstileToken === null ? {} : { turnstile_token: turnstileToken } },
+    fetcher,
+  );
 
 /** A fresh idempotency key for each logical operation (retries of it reuse the same key). */
 export const newKey = (label: string): string => `${label}-${crypto.randomUUID()}`;

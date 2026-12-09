@@ -78,7 +78,6 @@ h3 {
 
 .hero,
 .lab,
-.console,
 .how,
 .footer {
   max-width: 1180px;
@@ -124,9 +123,30 @@ h3 {
   color: var(--ink);
 }
 
+.capacity {
+  max-width: 1132px;
+  margin: 0 auto 20px;
+  padding: 14px 18px;
+  border: 1px solid var(--warn);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--ink);
+}
+.capacity strong {
+  display: block;
+  margin-bottom: 2px;
+}
+@media (max-width: 1180px) {
+  .capacity {
+    margin-left: 24px;
+    margin-right: 24px;
+  }
+}
+
 .lab {
   display: grid;
-  grid-template-columns: minmax(280px, 380px) 1fr;
+  grid-template-columns: minmax(320px, 400px) 1fr;
   gap: 20px;
   align-items: start;
 }
@@ -178,7 +198,7 @@ h3 {
   cursor: progress;
 }
 .scenario-n {
-  grid-row: span 3;
+  grid-row: span 2;
   color: var(--ink-3);
   padding-top: 2px;
 }
@@ -189,13 +209,46 @@ h3 {
   color: var(--ink-2);
   font-size: 0.9rem;
 }
-.scenario-expect {
-  color: var(--ink-3);
-  font-size: 0.85rem;
-}
 
 .live {
-  min-height: 520px;
+  min-height: 420px;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+@media (max-width: 860px) {
+  .live {
+    position: static;
+    max-height: none;
+  }
+}
+.expect {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.expect::before {
+  content: 'Expect: ';
+  color: var(--ink-3);
+}
+.guide {
+  color: var(--ink-2);
+  padding: 0 0 10px;
+}
+.timeline .guide + .tl {
+  border-top: 0;
+}
+.requests {
+  margin-top: 16px;
+  font-size: 0.88rem;
+}
+.requests summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.requests .steps {
+  margin-top: 8px;
 }
 .live-head {
   display: flex;
@@ -363,43 +416,84 @@ h3 {
   }
 }
 
-.console {
-  margin-top: 20px;
+.human-check {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px dashed var(--line);
 }
-.console.panel {
-  max-width: 1132px;
+.human-check .hint {
+  margin-bottom: 8px;
 }
-.console-grid {
-  display: grid;
-  grid-template-columns: 160px 160px 1fr;
-  gap: 12px;
-  align-items: end;
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
 }
-@media (max-width: 860px) {
-  .console-grid {
-    grid-template-columns: 1fr 1fr;
-  }
+.tabs button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  padding: 7px 10px;
 }
+.tabs button[aria-selected='true'] {
+  background: var(--line);
+  font-weight: 600;
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
 .cards {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  grid-column: span 1;
+  gap: 10px;
+  margin-bottom: 12px;
 }
-@media (max-width: 860px) {
-  .cards {
-    grid-column: 1 / -1;
-    grid-template-columns: 1fr;
-  }
+.cards .field {
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+}
+.cards .field span::before {
+  content: counter(provider) '. ';
+  counter-increment: provider;
+}
+.cards {
+  counter-reset: provider;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.then {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.then .hint {
+  margin-bottom: 8px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.row button {
+  flex: 1;
+}
+button.wide {
+  width: 100%;
 }
 .field {
   display: grid;
   gap: 4px;
   font-size: 0.82rem;
   color: var(--ink-3);
-}
-.field.inline {
-  min-width: 200px;
 }
 input,
 select {
@@ -475,6 +569,44 @@ button.link {
   margin: 0;
   color: var(--ink-2);
   font-size: 0.92rem;
+}
+
+.colophon {
+  max-width: 1180px;
+  margin: 48px auto 0;
+  padding: 0 24px;
+}
+.colophon-lede {
+  color: var(--ink-2);
+  margin: 0 0 14px;
+}
+.colophon dl {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 10px 20px;
+  margin: 0;
+  max-width: 860px;
+  font-size: 0.92rem;
+}
+.colophon dt {
+  font: 600 0.78rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  padding-top: 2px;
+}
+.colophon dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+@media (max-width: 600px) {
+  .colophon dl {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .colophon dd {
+    margin-bottom: 10px;
+  }
 }
 
 .footer {

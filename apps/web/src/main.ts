@@ -1,4 +1,13 @@
-import { client, createSession, fetchConfig, type Api, type PaymentView, type TimelineEntry } from './api.ts';
+import {
+  browserFetch,
+  client,
+  createSession,
+  fetchConfig,
+  type Api,
+  type Fetcher,
+  type PaymentView,
+  type TimelineEntry,
+} from './api.ts';
 import {
   BEHAVIOURS,
   isBehaviour,
@@ -43,18 +52,65 @@ function byId<T extends HTMLElement>(id: string, type: new () => T): T {
   return el;
 }
 
+// ---------- free-plan capacity ----------
+
+/** Set by the Worker when the free plan's daily KV budget is spent (apps/worker/src/capacity.ts). */
+const CAPACITY_HEADER = 'x-demo-capacity-resets-at';
+let capped = false;
+
+function untilText(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `${String(m)} min` : `${String(Math.floor(m / 60))} h ${String(m % 60)} min`;
+}
+
+/**
+ * Today's demo capacity is gone: say so once, plainly, and stop offering actions that can only fail.
+ * `resetsAt` is null when Cloudflare answered for us (over the daily request limit, before the Worker ran).
+ */
+function showCapacity(resetsAt: string | null): void {
+  const box = byId('capacity', HTMLDivElement);
+  const at = resetsAt === null ? null : Date.parse(resetsAt);
+  const when =
+    at === null || Number.isNaN(at)
+      ? 'It resets at 00:00 UTC.'
+      : `It resets at 00:00 UTC, in about ${untilText(at - Date.now())}.`;
+  box.replaceChildren(
+    h('strong', {
+      text:
+        resetsAt === null
+          ? 'The demo is unavailable right now, most likely because today’s free capacity is used up.'
+          : 'Today’s free demo capacity is used up.',
+    }),
+    `This demo runs on Cloudflare’s free plan, which caps daily storage writes. ${when} Everything below still explains how it works.`,
+  );
+  box.hidden = false;
+  capped = true;
+  setBusy(false);
+}
+
+/** Every request goes through here, so any one of them can reveal that capacity ran out. */
+const watched: Fetcher = async (path, init) => {
+  const res = await browserFetch(path, init);
+  const resetsAt = res.headers.get(CAPACITY_HEADER);
+  const ours = (res.headers.get('content-type') ?? '').includes('application/json');
+  if (resetsAt !== null) showCapacity(resetsAt);
+  else if (!ours && (res.status === 429 || res.status >= 500)) showCapacity(null);
+  return res;
+};
+
 // ---------- sandbox session ----------
 
 /** The sandbox lives in sessionStorage, one key per field (no JSON to parse back). */
 const STORED = { key: 'demo.api_key', tenant: 'demo.tenant', expires: 'demo.expires_at' } as const;
 
 async function turnstileToken(siteKey: string): Promise<string> {
-  const box = byId('turnstile', HTMLDivElement);
+  // Not `#turnstile`: an element id becomes a `window` property and would shadow the real API.
+  const box = byId('human-check', HTMLDivElement);
   box.hidden = false;
-  if (window.turnstile === undefined) {
+  if (typeof window.turnstile?.render !== 'function') {
     await new Promise<void>((resolve, reject) => {
       const s = h('script', {
-        attrs: { src: 'https://challenges.cloudflare.com/turnstile/v0/api.js', async: '' },
+        attrs: { src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', async: '' },
       });
       s.onload = () => {
         resolve();
@@ -66,7 +122,7 @@ async function turnstileToken(siteKey: string): Promise<string> {
     });
   }
   return new Promise((resolve) => {
-    window.turnstile?.render(box, {
+    window.turnstile?.render(byId('human-check-widget', HTMLDivElement), {
       sitekey: siteKey,
       callback: (t) => {
         box.hidden = true;
@@ -82,17 +138,18 @@ async function session(): Promise<Api> {
   const expires = sessionStorage.getItem(STORED.expires);
   if (key !== null && tenant !== null && expires !== null && Date.parse(expires) > Date.now() + 60_000) {
     showSandbox(tenant, expires);
-    return client(key);
+    return client(key, watched);
   }
-  const config = await fetchConfig();
+  const config = await fetchConfig(watched);
+  if (capped) throw new Error('no sandbox today: the free capacity is used up');
   const siteKey = config.ok ? config.value.turnstile_site_key : null;
-  const s = await createSession(siteKey === null ? null : await turnstileToken(siteKey));
+  const s = await createSession(siteKey === null ? null : await turnstileToken(siteKey), watched);
   if (!s.ok) throw new Error(s.message);
   sessionStorage.setItem(STORED.key, s.value.api_key);
   sessionStorage.setItem(STORED.tenant, s.value.tenant);
   sessionStorage.setItem(STORED.expires, s.value.expires_at);
   showSandbox(s.value.tenant, s.value.expires_at);
-  return client(s.value.api_key);
+  return client(s.value.api_key, watched);
 }
 
 function showSandbox(tenant: string, expiresAt: string): void {
@@ -124,10 +181,8 @@ function providerName(id: string | null): string {
 
 function renderPayment(p: PaymentView | null): void {
   const box = byId('payment', HTMLElement);
-  if (p === null) {
-    box.replaceChildren(h('p', { class: 'empty', text: 'Run a scenario to see a payment here.' }));
-    return;
-  }
+  box.hidden = p === null;
+  if (p === null) return;
   const refunded = p.refunds.filter((r) => r.status === 'succeeded').map((r) => r.amount.value);
   box.replaceChildren(
     h(
@@ -155,6 +210,7 @@ function renderPayment(p: PaymentView | null): void {
 }
 
 function renderTimeline(entries: readonly TimelineEntry[]): void {
+  byId('timeline-h', HTMLElement).hidden = false;
   const list = byId('timeline', HTMLOListElement);
   const t0 = entries[0]?.at ?? 0;
   list.replaceChildren(
@@ -168,11 +224,33 @@ function renderTimeline(entries: readonly TimelineEntry[]): void {
       ),
     ),
   );
-  if (entries.length === 0) list.replaceChildren(h('li', { class: 'empty', text: 'Nothing yet.' }));
+  if (entries.length === 0)
+    list.replaceChildren(h('li', { class: 'empty', text: 'Waiting for the first event…' }));
 }
 
 function logStep(s: Step): void {
-  byId('steps', HTMLOListElement).append(h('li', { class: s.ok ? 'step' : 'step step-bad', text: s.text }));
+  const steps = byId('steps', HTMLOListElement);
+  steps.append(h('li', { class: s.ok ? 'step' : 'step step-bad', text: s.text }));
+  byId('requests', HTMLDetailsElement).hidden = false;
+  byId('steps-count', HTMLElement).textContent = `(${String(steps.children.length)})`;
+}
+
+/** A new story in the result panel: title, what should happen, and a clean slate. */
+function begin(title: string, expect: string | null): void {
+  byId('scenario-title', HTMLElement).textContent = title;
+  const ex = byId('expect', HTMLElement);
+  ex.textContent = expect ?? '';
+  ex.hidden = expect === null;
+  byId('steps', HTMLOListElement).replaceChildren();
+  byId('steps-count', HTMLElement).textContent = '';
+  byId('requests', HTMLDetailsElement).hidden = true;
+  setVerdict('Running…', 'muted');
+  renderPayment(null);
+  renderTimeline([]);
+  // One column on small screens: bring the result into view.
+  const live = byId('live', HTMLElement);
+  if (live.getBoundingClientRect().top > window.innerHeight * 0.6)
+    live.scrollIntoView({ behavior: 'smooth' });
 }
 
 function setVerdict(text: string, tone: 'ok' | 'bad' | 'muted'): void {
@@ -213,18 +291,14 @@ let current: string | null = null;
 function setBusy(b: boolean): void {
   busy = b;
   for (const btn of document.querySelectorAll('button[data-action]')) {
-    if (btn instanceof HTMLButtonElement) btn.disabled = b;
+    if (btn instanceof HTMLButtonElement) btn.disabled = b || capped;
   }
 }
 
 async function run(apiP: Promise<Api>, s: Scenario): Promise<void> {
   if (busy) return;
   setBusy(true);
-  byId('steps', HTMLOListElement).replaceChildren();
-  byId('scenario-title', HTMLElement).textContent = s.title;
-  setVerdict('Running…', 'muted');
-  renderPayment(null);
-  renderTimeline([]);
+  begin(s.title, s.expect);
   try {
     const api = await apiP;
     const out = await s.run(api, logStep);
@@ -248,7 +322,6 @@ function renderScenarios(apiP: Promise<Api>): void {
         h('span', { class: 'scenario-n mono', text: String(i + 1).padStart(2, '0') }),
         h('span', { class: 'scenario-title', text: s.title }),
         h('span', { class: 'scenario-setup', text: s.setup }),
-        h('span', { class: 'scenario-expect', text: s.expect }),
       );
       btn.addEventListener('click', () => void run(apiP, s));
       return btn;
@@ -287,7 +360,6 @@ function renderConsole(apiP: Promise<Api>): void {
   const act = async (label: string, work: (api: Api) => Promise<{ id: string | null }>): Promise<void> => {
     if (busy) return;
     setBusy(true);
-    byId('scenario-title', HTMLElement).textContent = 'Your payment';
     try {
       const api = await apiP;
       const { id } = await work(api);
@@ -306,8 +378,7 @@ function renderConsole(apiP: Promise<Api>): void {
 
   byId('authorize', HTMLButtonElement).addEventListener('click', () => {
     void act('authorize', async (api) => {
-      byId('steps', HTMLOListElement).replaceChildren();
-      setVerdict('', 'muted');
+      begin('Your payment', null);
       const r = await api.create({
         amount: amount('amount') ?? '10.00',
         capture_method:
@@ -315,6 +386,10 @@ function renderConsole(apiP: Promise<Api>): void {
         payment_tokens: tokens(chosen()),
       });
       logStep(r.ok ? { ok: true, text: `authorize → ${r.value.status}` } : { ok: false, text: r.message });
+      setVerdict(
+        r.ok ? `${r.value.status} via ${providerName(r.value.provider)}` : r.message,
+        r.ok && r.value.provider !== null ? 'ok' : 'bad',
+      );
       current = r.ok ? r.value.id : current;
       return { id: r.ok ? r.value.id : null };
     });
@@ -331,6 +406,7 @@ function renderConsole(apiP: Promise<Api>): void {
           ? { ok: true, text: `${label} → ${r.value.status}` }
           : { ok: false, text: `${label}: ${r.message}` },
       );
+      setVerdict(r.ok ? `${label}: now ${r.value.status}` : `${label}: ${r.message}`, r.ok ? 'ok' : 'bad');
       return { id: current };
     });
   };
@@ -357,8 +433,18 @@ function start(): void {
   });
   renderScenarios(apiP);
   renderConsole(apiP);
-  renderPayment(null);
-  renderTimeline([]);
+  const tabs = [
+    [byId('tab-scenarios', HTMLButtonElement), byId('pane-scenarios', HTMLDivElement)],
+    [byId('tab-console', HTMLButtonElement), byId('pane-console', HTMLDivElement)],
+  ] as const;
+  for (const [tab] of tabs) {
+    tab.addEventListener('click', () => {
+      for (const [t, pane] of tabs) {
+        t.setAttribute('aria-selected', String(t === tab));
+        pane.hidden = t !== tab;
+      }
+    });
+  }
   byId('new-sandbox', HTMLButtonElement).addEventListener('click', () => {
     for (const k of Object.values(STORED)) sessionStorage.removeItem(k);
     location.reload();
