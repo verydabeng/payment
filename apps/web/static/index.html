@@ -31,6 +31,10 @@
         </li>
         <li><strong>Monotonic</strong> state: duplicate or stale webhooks never move a payment backwards</li>
       </ul>
+      <p class="source">
+        <a href="https://github.com/verydabeng/payment">Read the source on GitHub</a>
+        <span class="subtle">· TypeScript, TLA+ models, tests and the design notes behind them</span>
+      </p>
     </header>
 
     <div id="capacity" class="capacity" role="status" hidden></div>
@@ -216,6 +220,11 @@
           Simulators that speak the Stripe, Checkout.com and Square request, error and webhook formats. No
           real provider is called and no real card is used. Not affiliated with any of them.
         </dd>
+        <dt>Source</dt>
+        <dd>
+          <a href="https://github.com/verydabeng/payment">github.com/verydabeng/payment</a>: the orchestrator,
+          connectors, simulators, this page, the TLA+ models and the architecture decision records.
+        </dd>
         <dt>This page</dt>
         <dd>
           No framework and no analytics: about 11 KB of script and system fonts. Your sandbox key stays in
@@ -228,6 +237,7 @@
       <p>
         <span id="sandbox" class="mono"></span>
         <button id="new-sandbox" type="button" class="link">New sandbox</button>
+        <span class="subtle"> · </span><a href="https://github.com/verydabeng/payment">Source on GitHub</a>
       </p>
       <p class="subtle">
         Simulated providers only: no real cards, no real money. Not affiliated with Stripe, Checkout.com or

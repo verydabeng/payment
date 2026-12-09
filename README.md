@@ -2,6 +2,8 @@
 
 A white-label **payment orchestration skeleton**: one canonical, ISO-aligned payment API in front of many providers (starting with Stripe, Checkout.com and Square), with controls for consumer shopping agents. It runs on Cloudflare Workers.
 
+**Live demo: [payments.verydabeng.com](https://payments.verydabeng.com)**. Break simulated Stripe, Checkout.com and Square on purpose (refused connections, lost responses, late and duplicate webhooks) and watch each payment's timeline. No real cards or money.
+
 The repo is built to be extended by many people and AI agents at once. Correctness is enforced mechanically (strict types, custom lint rules proven by fixtures, a rule table, one `verify` gate), so changes from internal users working with AI are safe by construction. Inspired by [pstack / poteto-mode](https://github.com/cursor/plugins/tree/main/pstack), [noodle](https://github.com/poteto/noodle) and, for payment architecture, [Hyperswitch](https://github.com/juspay/hyperswitch).
 
 ## Quick start

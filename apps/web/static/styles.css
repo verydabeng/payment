@@ -144,6 +144,17 @@ h3 {
   }
 }
 
+a {
+  color: var(--blue);
+}
+.source {
+  margin: 22px 0 0;
+  font-size: 0.95rem;
+}
+.source a {
+  font-weight: 600;
+}
+
 .lab {
   display: grid;
   grid-template-columns: minmax(320px, 400px) 1fr;
