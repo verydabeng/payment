@@ -16,7 +16,8 @@ The pitch is behaviour under failure: a visitor breaks things and watches the or
 7. ✅ Frontend (`apps/web`) as static assets in the same Worker: 8 scenarios, a manual console, "how it's built".
 8. ✅ Deployed 2026-12-09 to https://payments.verydabeng.com (custom domain, Worker `payment-gateway`).
    KV `INDEX` created; `API_KEY_PEPPER` is a random secret (rotating it invalidates live sandboxes, nothing else).
-   Staying on the **free plan** (user's decision, 2026-12-09). Turnstile: widget to be created by the user.
+   Staying on the **free plan** (user's decision, 2026-12-09). Turnstile on since 2026-12-09 (managed mode,
+   site key in wrangler.jsonc, `TURNSTILE_SECRET` set by the user; delete the secret to switch verification off).
 
 ## Free-plan budget (binding constraint: KV, 1,000 writes / deletes / lists per day, reset 00:00 UTC)
 
